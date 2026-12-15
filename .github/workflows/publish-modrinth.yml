@@ -292,3 +292,36 @@ jobs:
           1.20.6-fabric|["fabric"]|["1.20.6"]
           1.21.1-fabric|["fabric"]|["1.21.1"]
           EOF
+
+      - name: Submit draft project for review
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          PROJECT_ID: ${{ steps.project.outputs.project_id }}
+        run: |
+          set -euo pipefail
+          UA="sinecraft-dev/autoupgrade/1.0.0 (https://github.com/sinecraft-dev/autoupgrade)"
+          HTTP=$(curl -sS -o project-state.json -w '%{http_code}' -H "Authorization: Bearer $MODRINTH_TOKEN" -H "User-Agent: $UA" "https://api.modrinth.com/v2/project/$PROJECT_ID")
+          if [ "$HTTP" != "200" ]; then
+            echo "::error::Could not read Modrinth project $PROJECT_ID (HTTP $HTTP)"
+            cat project-state.json || true
+            exit 1
+          fi
+          STATUS=$(jq -r '.status // "unknown"' project-state.json)
+          VISIBILITY=$(jq -r '.visibility // "unknown"' project-state.json)
+          echo "Modrinth project $PROJECT_ID status=$STATUS visibility=$VISIBILITY"
+          if [ "$STATUS" != "draft" ]; then
+            echo "Project is not a draft, no review submission needed."
+            exit 0
+          fi
+          HTTP=$(curl -sS -o review-response.json -w '%{http_code}' -X PATCH "https://api.modrinth.com/v2/project/$PROJECT_ID" \
+            -H "Authorization: Bearer $MODRINTH_TOKEN" \
+            -H "User-Agent: $UA" \
+            -H "Content-Type: application/json" \
+            --data '{"status":"processing"}')
+          if [ "$HTTP" != "204" ] && [ "$HTTP" != "200" ]; then
+            echo "::error::Modrinth project review submission failed (HTTP $HTTP)"
+            cat review-response.json || true
+            exit 1
+          fi
+          echo "Submitted Modrinth project $PROJECT_ID for review."
