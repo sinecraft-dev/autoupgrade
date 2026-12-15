@@ -136,6 +136,19 @@ jobs:
         shell: bash
         run: ls -l artifacts
 
+      - name: Check Modrinth token
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "MODRINTH_TOKEN configured: ${{ secrets.MODRINTH_TOKEN != '' }}"
+          echo "MODRINTH_TOKEN length: ${#MODRINTH_TOKEN}"
+          if [ -z "${MODRINTH_TOKEN:-}" ]; then
+            echo "::error::Repository secret MODRINTH_TOKEN is empty or not available to this workflow."
+            exit 1
+          fi
+
       - name: Ensure Modrinth project
         id: project
         shell: bash
