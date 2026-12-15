@@ -1,0 +1,273 @@
+name: Build and Publish to Modrinth
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Base mod version used in Modrinth version numbers (e.g. 1.0.0)"
+        required: true
+        default: "1.0.0"
+      version_type:
+        description: "Modrinth release channel"
+        type: choice
+        options:
+          - release
+          - beta
+          - alpha
+        default: release
+      changelog:
+        description: "Optional changelog (leave empty to use the latest commit subject)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-modrinth
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: 26.4-fabric
+            dir: .
+          - id: 26.4-neoforge
+            dir: platforms/neoforge
+          - id: 26.4-forge
+            dir: platforms/forge
+          - id: 1.20.1-fabric
+            dir: versions/1.20.1-fabric
+          - id: 1.20.1-neoforge
+            dir: versions/1.20.1-neoforge
+          - id: 1.20.1-forge
+            dir: versions/1.20.1-forge
+          - id: 1.20.4-fabric
+            dir: versions/1.20.4-fabric
+          - id: 1.20.6-fabric
+            dir: versions/1.20.6-fabric
+          - id: 1.21.1-fabric
+            dir: versions/1.21.1-fabric
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Record JDK 17
+        run: echo "JDK17=$JAVA_HOME" >> "$GITHUB_ENV"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Record JDK 21
+        run: echo "JDK21=$JAVA_HOME" >> "$GITHUB_ENV"
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Configure Gradle toolchains
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle"
+          {
+            echo "org.gradle.java.installations.paths=$JDK17,$JDK21,$JAVA_HOME"
+            echo "org.gradle.java.installations.auto-download=false"
+          } >> "$HOME/.gradle/gradle.properties"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build ${{ matrix.id }}
+        working-directory: ${{ matrix.dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./gradlew build --no-daemon --stacktrace --console=plain
+
+      - name: Collect jar
+        working-directory: ${{ matrix.dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR=$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' ! -name '*-dev.jar' | sort | head -n 1)
+          test -n "$JAR"
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          cp "$JAR" "$GITHUB_WORKSPACE/artifacts/${{ matrix.id }}.jar"
+          ls -l "$GITHUB_WORKSPACE/artifacts/${{ matrix.id }}.jar"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar-${{ matrix.id }}
+          path: artifacts/${{ matrix.id }}.jar
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Publish to Modrinth
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: jar-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: List built artifacts
+        shell: bash
+        run: ls -l artifacts
+
+      - name: Ensure Modrinth project
+        id: project
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          MODRINTH_PROJECT_ID_FROM_VAR: ${{ vars.MODRINTH_PROJECT_ID }}
+          MODRINTH_PROJECT_SLUG: autoupgrade
+        run: |
+          set -euo pipefail
+          UA="sinecraft-dev/autoupgrade/1.0.0 (https://github.com/sinecraft-dev/autoupgrade)"
+          if [ -z "${MODRINTH_TOKEN:-}" ]; then
+            echo "::error::Repository secret MODRINTH_TOKEN is not configured."
+            exit 1
+          fi
+          PROJECT_ID="${MODRINTH_PROJECT_ID_FROM_VAR:-}"
+          if [ -n "$PROJECT_ID" ]; then
+            echo "Using Modrinth project id from repository variable: $PROJECT_ID"
+          else
+            HTTP=$(curl -sS -o project.json -w '%{http_code}' -H "User-Agent: $UA" "https://api.modrinth.com/v2/project/$MODRINTH_PROJECT_SLUG")
+            if [ "$HTTP" = "200" ]; then
+              PROJECT_ID=$(jq -r '.id' project.json)
+              echo "Found existing Modrinth project '$MODRINTH_PROJECT_SLUG': $PROJECT_ID"
+            elif [ "$HTTP" = "404" ]; then
+              echo "No project with slug '$MODRINTH_PROJECT_SLUG' exists yet, creating it..."
+              CREATE_DATA=$(jq -c -n --rawfile body .github/modrinth-description.md '{
+                slug: "autoupgrade",
+                title: "AutoUpgrade",
+                description: "Self-contained client mod that packages a Minecraft instance into a portable bundle and reinstalls mods, resource packs and shaders for new Minecraft versions and loaders.",
+                body: ($body | gsub(";"; ",")),
+                categories: ["management", "utility"],
+                additional_categories: [],
+                client_side: "required",
+                server_side: "unsupported",
+                license_id: "MIT",
+                license_url: null,
+                source_url: "https://github.com/sinecraft-dev/autoupgrade",
+                issues_url: "https://github.com/sinecraft-dev/autoupgrade/issues",
+                wiki_url: null,
+                discord_url: null,
+                donation_urls: [],
+                project_type: "mod"
+              }')
+              HTTP=$(curl -sS -o project.json -w '%{http_code}' -X POST "https://api.modrinth.com/v2/project" \
+                -H "Authorization: Bearer $MODRINTH_TOKEN" \
+                -H "User-Agent: $UA" \
+                -F "data=$CREATE_DATA;type=application/json")
+              if [ "$HTTP" != "200" ] && [ "$HTTP" != "201" ]; then
+                echo "::error::Modrinth project creation failed (HTTP $HTTP)"
+                cat project.json || true
+                echo "The MODRINTH_TOKEN personal access token needs the PROJECT_CREATE and VERSION_CREATE scopes."
+                exit 1
+              fi
+              PROJECT_ID=$(jq -r '.id // empty' project.json)
+              test -n "$PROJECT_ID"
+              echo "Created Modrinth project: $PROJECT_ID (status: $(jq -r '.status // "unknown"' project.json))"
+            else
+              echo "::error::Unexpected response while looking up Modrinth project '$MODRINTH_PROJECT_SLUG' (HTTP $HTTP)"
+              cat project.json || true
+              exit 1
+            fi
+          fi
+          echo "project_id=$PROJECT_ID" >> "$GITHUB_OUTPUT"
+          echo "Project page: https://modrinth.com/mod/$MODRINTH_PROJECT_SLUG"
+
+      - name: Upload builds as Modrinth versions
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          PROJECT_ID: ${{ steps.project.outputs.project_id }}
+          BASE_VERSION: ${{ inputs.version }}
+          VERSION_TYPE: ${{ inputs.version_type }}
+          CHANGELOG_INPUT: ${{ inputs.changelog }}
+        run: |
+          set -euo pipefail
+          UA="sinecraft-dev/autoupgrade/1.0.0 (https://github.com/sinecraft-dev/autoupgrade)"
+          if [ -z "$CHANGELOG_INPUT" ]; then
+            CHANGELOG_INPUT="$(git log -1 --pretty=%s)"
+          fi
+          CHANGELOG_INPUT="${CHANGELOG_INPUT//;/ }"
+          curl -sS -H "User-Agent: $UA" "https://api.modrinth.com/v2/project/$PROJECT_ID/version" > existing-versions.json
+          jq -e 'type == "array"' existing-versions.json > /dev/null
+          while IFS='|' read -r ID LOADERS GAME_VERSIONS; do
+            [ -z "$ID" ] && continue
+            JAR="artifacts/$ID.jar"
+            test -f "$JAR"
+            LOADER="${ID##*-}"
+            MC="${ID%-*}"
+            case "$LOADER" in
+              fabric) LOADER_LABEL="Fabric" ;;
+              neoforge) LOADER_LABEL="NeoForge" ;;
+              forge) LOADER_LABEL="Forge" ;;
+              *) LOADER_LABEL="$LOADER" ;;
+            esac
+            VERSION_NUMBER="$BASE_VERSION-$ID"
+            NAME="AutoUpgrade $BASE_VERSION ($LOADER_LABEL $MC)"
+            EXISTING=$(jq --arg v "$VERSION_NUMBER" '[.[] | select(.version_number == $v)] | length' existing-versions.json)
+            if [ "$EXISTING" != "0" ]; then
+              echo "::notice::Modrinth version $VERSION_NUMBER already exists, skipping."
+              continue
+            fi
+            CHANGELOG="$CHANGELOG_INPUT"$'\n\n'"Automated GitHub Actions build from commit ${GITHUB_SHA:0:7}."
+            DATA=$(jq -c -n \
+              --arg name "$NAME" \
+              --arg version_number "$VERSION_NUMBER" \
+              --arg changelog "$CHANGELOG" \
+              --arg version_type "$VERSION_TYPE" \
+              --arg project_id "$PROJECT_ID" \
+              --argjson loaders "$LOADERS" \
+              --argjson game_versions "$GAME_VERSIONS" \
+              '{name:$name, version_number:$version_number, changelog:$changelog, dependencies:[], game_versions:$game_versions, version_type:$version_type, loaders:$loaders, featured:false, project_id:$project_id, file_parts:["file"], primary_file:"file"}')
+            echo "Uploading $JAR as $VERSION_NUMBER ($LOADERS, $GAME_VERSIONS)..."
+            HTTP=$(curl -sS -o upload-response.json -w '%{http_code}' -X POST "https://api.modrinth.com/v2/version" \
+              -H "Authorization: Bearer $MODRINTH_TOKEN" \
+              -H "User-Agent: $UA" \
+              -F "data=$DATA;type=application/json" \
+              -F "file=@$JAR;type=application/java-archive")
+            if [ "$HTTP" != "200" ] && [ "$HTTP" != "201" ]; then
+              echo "::error::Failed to upload $VERSION_NUMBER (HTTP $HTTP)"
+              cat upload-response.json || true
+              exit 1
+            fi
+            jq '{id, version_number, loaders, game_versions, version_type, files: [.files[].filename]}' upload-response.json
+            jq --argjson added "$(cat upload-response.json)" '. + [$added]' existing-versions.json > existing-versions.next.json
+            mv existing-versions.next.json existing-versions.json
+          done <<'EOF'
+          26.4-fabric|["fabric"]|["26.4"]
+          26.4-neoforge|["neoforge"]|["26.4"]
+          26.4-forge|["forge"]|["26.4"]
+          1.20.1-fabric|["fabric"]|["1.20.1"]
+          1.20.1-neoforge|["neoforge"]|["1.20.1"]
+          1.20.1-forge|["forge"]|["1.20.1"]
+          1.20.4-fabric|["fabric"]|["1.20.4"]
+          1.20.6-fabric|["fabric"]|["1.20.6"]
+          1.21.1-fabric|["fabric"]|["1.21.1"]
+          EOF
