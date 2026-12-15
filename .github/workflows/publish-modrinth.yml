@@ -231,7 +231,12 @@ jobs:
             CHANGELOG_INPUT="$(git log -1 --pretty=%s)"
           fi
           CHANGELOG_INPUT="${CHANGELOG_INPUT//;/ }"
-          curl -sS -H "User-Agent: $UA" "https://api.modrinth.com/v2/project/$PROJECT_ID/version" > existing-versions.json
+          HTTP=$(curl -sS -o existing-versions.json -w '%{http_code}' -H "User-Agent: $UA" -H "Authorization: Bearer $MODRINTH_TOKEN" "https://api.modrinth.com/v2/project/$PROJECT_ID/version")
+          if [ "$HTTP" != "200" ]; then
+            echo "::error::Could not list existing Modrinth versions for project $PROJECT_ID (HTTP $HTTP)"
+            cat existing-versions.json || true
+            exit 1
+          fi
           jq -e 'type == "array"' existing-versions.json > /dev/null
           while IFS='|' read -r ID LOADERS GAME_VERSIONS; do
             [ -z "$ID" ] && continue
