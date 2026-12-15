@@ -1,0 +1,43 @@
+# Gradle
+.gradle/
+build/
+out/
+classes/
+
+# IDEs
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+bin/
+.classpath
+.project
+.settings/
+
+# Run directories and logs
+/run/
+/logs/
+/crash-reports/
+*.log
+
+# Local instance artifacts (anchored: package directories are also named autoupgrade)
+/autoupgrade/
+/mods/
+/saves/
+/resourcepacks/
+/shaderpacks/
+
+# OS / archives
+.DS_Store
+Thumbs.db
+*.zip
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# Secrets / local environment
+.env
+.env.*
+*.pem
+*.p12
+*.jks

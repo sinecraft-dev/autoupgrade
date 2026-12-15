@@ -1,0 +1,13 @@
+{
+	"required": true,
+	"package": "dev.sinecraft.autoupgrade.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"MinecraftTickMixin",
+		"OptionsMixin",
+		"LanguageManagerMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
