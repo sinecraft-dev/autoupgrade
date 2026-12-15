@@ -10,14 +10,23 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 
 public final class ModCompatibility {
 	private static final long MAX_METADATA_BYTES = 2L * 1024 * 1024;
+	private static final long MAX_NESTED_METADATA_BYTES = 512L * 1024;
+	private static final Set<String> PLATFORM_DEPENDENCIES = Set.of(
+		"minecraft", "fabricloader", "fabric-loader", "java", "quilt_loader",
+		"forge", "neoforge", "javafml", "lowcodefml", "fml", "mixinextras"
+	);
 
 	private ModCompatibility() {
 	}
@@ -324,6 +333,228 @@ public final class ModCompatibility {
 		} catch (IOException | RuntimeException ignored) {
 			return Optional.empty();
 		}
+	}
+
+	public static List<String> requiredDependencyIds(Path jar) {
+		if (jar == null || !java.nio.file.Files.isRegularFile(jar)) {
+			return List.of();
+		}
+		LinkedHashSet<String> ids = new LinkedHashSet<>();
+		try (ZipFile zip = new ZipFile(jar.toFile())) {
+			LinkedHashSet<String> bundled = new LinkedHashSet<>();
+			collectBundledModIds(zip, bundled);
+			ZipEntry fabricEntry = zip.getEntry("fabric.mod.json");
+			if (fabricEntry != null) {
+				try {
+					String json = readEntry(zip, fabricEntry);
+					if (json != null) {
+						JsonElement parsed = JsonParser.parseString(json);
+						if (parsed.isJsonObject()) {
+							JsonElement depends = parsed.getAsJsonObject().get("depends");
+							if (depends != null && depends.isJsonObject()) {
+								for (String modId : depends.getAsJsonObject().keySet()) {
+									addDependencyId(ids, bundled, modId);
+								}
+							}
+						}
+					}
+				} catch (IOException | RuntimeException ignored) {
+				}
+			}
+			ZipEntry quiltEntry = zip.getEntry("quilt.mod.json");
+			if (quiltEntry != null) {
+				try {
+					String json = readEntry(zip, quiltEntry);
+					if (json != null) {
+						JsonElement parsed = JsonParser.parseString(json);
+						if (parsed.isJsonObject()) {
+							JsonElement loader = parsed.getAsJsonObject().get("quilt_loader");
+							if (loader != null && loader.isJsonObject()) {
+								JsonElement depends = loader.getAsJsonObject().get("depends");
+								if (depends != null && depends.isJsonArray()) {
+									for (JsonElement element : depends.getAsJsonArray()) {
+										if (element != null && element.isJsonObject()) {
+											JsonObject object = element.getAsJsonObject();
+											JsonElement optional = object.get("optional");
+											if (optional != null && optional.isJsonPrimitive() && optional.getAsJsonPrimitive().isBoolean() && optional.getAsBoolean()) {
+												continue;
+											}
+											JsonElement id = object.get("id");
+											if (id != null && id.isJsonPrimitive() && id.getAsJsonPrimitive().isString()) {
+												addDependencyId(ids, bundled, id.getAsString());
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				} catch (IOException | RuntimeException ignored) {
+				}
+			}
+			for (String entryName : new String[] {"META-INF/neoforge.mods.toml", "META-INF/mods.toml"}) {
+				ZipEntry entry = zip.getEntry(entryName);
+				if (entry == null) {
+					continue;
+				}
+				try {
+					String toml = readEntry(zip, entry);
+					if (toml == null) {
+						continue;
+					}
+					ModsToml.Parsed parsed = ModsToml.parse(toml);
+					Optional<ModsToml.ModEntry> primary = parsed.primaryMod();
+					if (primary.isPresent() && primary.get().modId() != null) {
+						for (ModsToml.Dependency dependency : parsed.requiredDependencies(primary.get().modId())) {
+							addDependencyId(ids, bundled, dependency.modId());
+						}
+					}
+				} catch (IOException | RuntimeException ignored) {
+				}
+			}
+		} catch (IOException | RuntimeException ignored) {
+			return List.of();
+		}
+		return new ArrayList<>(ids);
+	}
+
+	private static void collectBundledModIds(ZipFile zip, Set<String> bundled) {
+		Set<String> candidates = new LinkedHashSet<>();
+		ZipEntry fabricEntry = zip.getEntry("fabric.mod.json");
+		if (fabricEntry != null) {
+			try {
+				String json = readEntry(zip, fabricEntry);
+				if (json != null) {
+					JsonElement parsed = JsonParser.parseString(json);
+					if (parsed.isJsonObject()) {
+						JsonElement jars = parsed.getAsJsonObject().get("jars");
+						if (jars != null && jars.isJsonArray()) {
+							for (JsonElement element : jars.getAsJsonArray()) {
+								if (element != null && element.isJsonObject()) {
+									JsonElement file = element.getAsJsonObject().get("file");
+									if (file != null && file.isJsonPrimitive() && file.getAsJsonPrimitive().isString()) {
+										candidates.add(file.getAsString());
+									}
+								} else if (element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+									candidates.add(element.getAsString());
+								}
+							}
+						}
+					}
+				}
+			} catch (IOException | RuntimeException ignored) {
+			}
+		}
+		var entries = zip.entries();
+		while (entries.hasMoreElements()) {
+			ZipEntry entry = entries.nextElement();
+			String name = entry.getName();
+			if (!entry.isDirectory() && name.endsWith(".jar") && (name.startsWith("META-INF/jars/") || name.startsWith("META-INF/jarjar/"))) {
+				candidates.add(name);
+			}
+		}
+		int processed = 0;
+		for (String name : candidates) {
+			if (processed++ >= 256) {
+				break;
+			}
+			ZipEntry nested = zip.getEntry(name);
+			if (nested == null || nested.isDirectory()) {
+				continue;
+			}
+			try (ZipInputStream nestedZip = new ZipInputStream(zip.getInputStream(nested), StandardCharsets.UTF_8)) {
+				ZipEntry inner;
+				while ((inner = nestedZip.getNextEntry()) != null) {
+					if (inner.isDirectory()) {
+						continue;
+					}
+					String innerName = inner.getName();
+					if (!innerName.equals("fabric.mod.json") && !innerName.equals("quilt.mod.json")
+						&& !innerName.equals("META-INF/neoforge.mods.toml") && !innerName.equals("META-INF/mods.toml")) {
+						continue;
+					}
+					byte[] bytes = readStreamLimited(nestedZip, MAX_NESTED_METADATA_BYTES);
+					if (bytes == null) {
+						break;
+					}
+					String id = extractModId(innerName, new String(bytes, StandardCharsets.UTF_8));
+					if (id != null && !id.isBlank()) {
+						bundled.add(id.toLowerCase(Locale.ROOT));
+					}
+					break;
+				}
+			} catch (IOException | RuntimeException ignored) {
+			}
+		}
+	}
+
+	private static byte[] readStreamLimited(InputStream in, long limit) throws IOException {
+		java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+		byte[] buffer = new byte[8192];
+		long total = 0;
+		int read;
+		while ((read = in.read(buffer)) != -1) {
+			total += read;
+			if (total > limit) {
+				return null;
+			}
+			out.write(buffer, 0, read);
+		}
+		return out.toByteArray();
+	}
+
+	private static String extractModId(String entryName, String text) {
+		try {
+			if ("fabric.mod.json".equals(entryName)) {
+				JsonElement parsed = JsonParser.parseString(text);
+				if (parsed.isJsonObject()) {
+					JsonElement id = parsed.getAsJsonObject().get("id");
+					return id != null && id.isJsonPrimitive() ? id.getAsString() : null;
+				}
+			} else if ("quilt.mod.json".equals(entryName)) {
+				JsonElement parsed = JsonParser.parseString(text);
+				if (parsed.isJsonObject()) {
+					JsonElement loader = parsed.getAsJsonObject().get("quilt_loader");
+					if (loader != null && loader.isJsonObject()) {
+						JsonElement id = loader.getAsJsonObject().get("id");
+						return id != null && id.isJsonPrimitive() ? id.getAsString() : null;
+					}
+				}
+			} else {
+				ModsToml.Parsed parsed = ModsToml.parse(text);
+				Optional<ModsToml.ModEntry> primary = parsed.primaryMod();
+				if (primary.isPresent()) {
+					return primary.get().modId();
+				}
+			}
+		} catch (RuntimeException ignored) {
+		}
+		return null;
+	}
+
+	private static void addDependencyId(LinkedHashSet<String> ids, Set<String> bundled, String modId) {
+		if (modId == null) {
+			return;
+		}
+		String trimmed = modId.trim();
+		String lower = trimmed.toLowerCase(Locale.ROOT);
+		if (trimmed.isEmpty() || PLATFORM_DEPENDENCIES.contains(lower) || bundled.contains(lower)) {
+			return;
+		}
+		ids.add(trimmed);
+	}
+
+	public static Optional<Result> explicitRemoteIncompatibility(Path jar, GameContext context) {
+		Result result = inspectJar(jar, context);
+		if (result == null || result.compatible()) {
+			return Optional.empty();
+		}
+		String reason = result.reasonKey();
+		if ("local.reason.mc_constraint".equals(reason) || "local.reason.loader_constraint".equals(reason)
+			|| "local.reason.java_constraint".equals(reason) || "local.reason.wrong_loader".equals(reason)) {
+			return Optional.of(result);
+		}
+		return Optional.empty();
 	}
 
 	private static ModMetadata preferMetadata(ModMetadata current, ModMetadata candidate) {

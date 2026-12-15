@@ -56,8 +56,71 @@ public final class ManifestValidator {
 		}
 		switch (source) {
 			case MODRINTH -> validateRemote(entry, kind, index);
+			case GITHUB, CURSEFORGE -> validateSourceRemote(entry, kind, source, index);
 			case LOCAL -> validateLocal(entry, kind, index);
 			case RAW -> validateRaw(entry, kind, index);
+		}
+	}
+
+	private static void validateSourceRemote(ManifestEntry entry, BundleKind kind, EntrySource source, int index) throws AutoUpgradeException {
+		if (!kind.isContent()) {
+			throw invalid("entry " + index + " uses " + source.jsonName() + " source for non-content kind");
+		}
+		if (!PathSafety.isRestorableContentPath(kind, entry.path)) {
+			throw new AutoUpgradeException("bundle.error.unsafe_path", entry.path);
+		}
+		if (!HashUtils.isHex(entry.sha512, 128)) {
+			throw invalid("entry " + index + " is missing a valid sha512");
+		}
+		requireOptionalHex(entry.sha1, 40, "sha1", index);
+		requireOptionalHex(entry.sha256, 64, "sha256", index);
+		BundleManifest.SourceRef ref = entry.sourceRef;
+		if (ref == null) {
+			throw invalid("entry " + index + " is missing source metadata");
+		}
+		requireSafeId(ref.versionId, "versionId", index);
+		PathSafety.validateFileName(ref.filename);
+		if (kind == BundleKind.MOD && !ref.filename.toLowerCase(Locale.ROOT).endsWith(".jar")) {
+			throw new AutoUpgradeException("bundle.error.unsafe_path", ref.filename);
+		}
+		requireHttpsUrl(ref.downloadUrl);
+		requireSourceHash(ref, index);
+		if (source == EntrySource.GITHUB) {
+			if (ref.repo == null || !ref.repo.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9_.-]{1,100}") || ref.repo.contains("..")) {
+				throw invalid("entry " + index + " has an invalid GitHub repository");
+			}
+			if (ref.releaseId != null && !ref.releaseId.isBlank() && !ref.releaseId.matches("[0-9]{1,20}")) {
+				throw invalid("entry " + index + " has an invalid GitHub release id");
+			}
+			if (ref.assetId != null && !ref.assetId.isBlank() && !ref.assetId.matches("[0-9]{1,20}")) {
+				throw invalid("entry " + index + " has an invalid GitHub asset id");
+			}
+		} else {
+			if (ref.modId == null || !ref.modId.matches("[0-9]{1,20}")) {
+				throw invalid("entry " + index + " has an invalid CurseForge mod id");
+			}
+			if (ref.fileId != null && !ref.fileId.isBlank() && !ref.fileId.matches("[0-9]{1,20}")) {
+				throw invalid("entry " + index + " has an invalid CurseForge file id");
+			}
+		}
+		destinationKey(entry);
+	}
+
+	private static void requireSourceHash(BundleManifest.SourceRef ref, int index) throws AutoUpgradeException {
+		boolean validSha512 = ref.sha512 != null && HashUtils.isHex(ref.sha512, 128);
+		boolean validSha256 = ref.sha256 != null && HashUtils.isHex(ref.sha256, 64);
+		boolean validSha1 = ref.sha1 != null && HashUtils.isHex(ref.sha1, 40);
+		if (ref.sha512 != null && !ref.sha512.isBlank() && !validSha512) {
+			throw invalid("entry " + index + " has an invalid source sha512");
+		}
+		if (ref.sha256 != null && !ref.sha256.isBlank() && !validSha256) {
+			throw invalid("entry " + index + " has an invalid source sha256");
+		}
+		if (ref.sha1 != null && !ref.sha1.isBlank() && !validSha1) {
+			throw invalid("entry " + index + " has an invalid source sha1");
+		}
+		if (!validSha512 && !validSha256 && !validSha1) {
+			throw invalid("entry " + index + " has no verifiable source hash");
 		}
 	}
 
@@ -189,6 +252,14 @@ public final class ManifestValidator {
 			BundleKind kind = BundleKind.fromManifestName(entry.kind)
 				.orElseThrow(() -> invalid("unknown kind: " + entry.kind));
 			return kind.directory() + "/" + PathSafety.validateFileName(entry.modrinth.filename);
+		}
+		if (source == EntrySource.GITHUB || source == EntrySource.CURSEFORGE) {
+			if (entry.sourceRef == null) {
+				throw invalid("missing source metadata");
+			}
+			BundleKind kind = BundleKind.fromManifestName(entry.kind)
+				.orElseThrow(() -> invalid("unknown kind: " + entry.kind));
+			return kind.directory() + "/" + PathSafety.validateFileName(entry.sourceRef.filename);
 		}
 		return entry.path;
 	}

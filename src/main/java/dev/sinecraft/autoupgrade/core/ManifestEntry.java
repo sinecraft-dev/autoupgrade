@@ -11,4 +11,5 @@ public final class ManifestEntry {
 	public String sha256;
 	public Long size;
 	public BundleManifest.ModrinthRef modrinth;
+	public BundleManifest.SourceRef sourceRef;
 }

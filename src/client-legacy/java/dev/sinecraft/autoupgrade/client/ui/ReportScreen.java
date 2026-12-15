@@ -91,10 +91,12 @@ public final class ReportScreen extends Screen {
 			addWrapped(Component.translatable("autoupgrade.report.target", report.bundleName), UiText.COLOR_GRAY);
 		}
 		addSection("autoupgrade.report.section.updated", report.updated, UiText.COLOR_GREEN);
+		addSection("autoupgrade.report.section.new_dependencies", report.newDependencies, UiText.COLOR_GREEN);
 		addSection("autoupgrade.report.section.up_to_date", report.upToDate, UiText.COLOR_WHITE);
 		addSection("autoupgrade.report.section.installed", report.installed, UiText.COLOR_GREEN);
 		addSection("autoupgrade.report.section.available", report.available, UiText.COLOR_YELLOW);
 		addSection("autoupgrade.report.section.no_compatible", report.noCompatible, UiText.COLOR_YELLOW);
+		addSection("autoupgrade.report.section.dependency_skipped", report.dependencySkipped, UiText.COLOR_YELLOW);
 		addSection("autoupgrade.report.section.local_incompatible", report.localIncompatible, UiText.COLOR_YELLOW);
 		addSection("autoupgrade.report.section.failed", report.failed, UiText.COLOR_RED);
 		addSection("autoupgrade.report.section.restart_required", report.restartRequired, UiText.COLOR_CYAN);

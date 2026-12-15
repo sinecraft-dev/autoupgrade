@@ -14,6 +14,10 @@ public interface ModrinthApi {
 
 	Map<String, ModrinthModels.ProjectInfo> getProjects(Collection<String> projectIds) throws AutoUpgradeException;
 
+	default ModrinthModels.ProjectInfo getProjectBySlug(String slug) throws AutoUpgradeException {
+		return null;
+	}
+
 	void downloadFile(ModrinthModels.VersionFile file, Path destination) throws AutoUpgradeException;
 
 	record LookupResult(Map<String, ModrinthModels.VersionInfo> matches, int failedBatches, int totalBatches) {

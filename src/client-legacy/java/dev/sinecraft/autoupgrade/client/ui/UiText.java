@@ -95,6 +95,25 @@ public final class UiText {
 		);
 	}
 
+	public static Component reportItemNames(List<ReportItem> items, int maxNames) {
+		if (items == null || items.isEmpty()) {
+			return Component.literal("");
+		}
+		List<String> names = new ArrayList<>();
+		for (int i = 0; i < Math.min(maxNames, items.size()); i++) {
+			String name = items.get(i).name;
+			if (name != null && !name.isBlank()) {
+				names.add(name);
+			}
+		}
+		MutableComponent result = Component.literal(String.join(", ", names));
+		int remaining = items.size() - Math.min(maxNames, items.size());
+		if (remaining > 0) {
+			result.append(" ").append(Component.translatable("autoupgrade.list.more", remaining));
+		}
+		return result;
+	}
+
 	public static Component pendingNames(List<PendingRestartItem> pending, int maxNames) {
 		if (pending == null || pending.isEmpty()) {
 			return Component.translatable("autoupgrade.config.pending_none");

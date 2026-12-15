@@ -46,16 +46,26 @@ public final class VersionResolver {
 		if (version == null || kind == null || !kind.isContent()) {
 			return false;
 		}
-		if (version.gameVersions == null || !version.gameVersions.contains(context.minecraftVersion())) {
+		Optional<ModrinthModels.VersionFile> file = usableFile(version);
+		if (file.isEmpty()) {
 			return false;
 		}
-		if (!loadersMatch(kind, version.loaders, context.loaderName())) {
-			return false;
+		if (RemoteSources.sourceOf(version) == EntrySource.GITHUB) {
+			if (!GitHubCompatibility.matches(kind, version.compatibilityText, file.get().filename, context)) {
+				return false;
+			}
+		} else {
+			if (version.gameVersions == null || !version.gameVersions.contains(context.minecraftVersion())) {
+				return false;
+			}
+			if (!loadersMatch(kind, version.loaders, context.loaderName())) {
+				return false;
+			}
 		}
 		if (config.updateChannel == null || !config.updateChannel.allows(version.versionType)) {
 			return false;
 		}
-		return usableFile(version).isPresent();
+		return true;
 	}
 
 	public static Optional<ModrinthModels.VersionFile> usableFile(ModrinthModels.VersionInfo version) {
@@ -82,10 +92,28 @@ public final class VersionResolver {
 	}
 
 	private static boolean isUsableFile(ModrinthModels.VersionFile file) {
-		if (file == null || file.hashes == null || !HashUtils.isHex(file.hashes.sha512, 128)) {
+		if (file == null || file.hashes == null) {
 			return false;
 		}
-		if (file.hashes.sha1 != null && !file.hashes.sha1.isBlank() && !HashUtils.isHex(file.hashes.sha1, 40)) {
+		ModrinthModels.FileHashes hashes = file.hashes;
+		boolean sha512 = hashes.sha512 != null && !hashes.sha512.isBlank();
+		boolean sha256 = hashes.sha256 != null && !hashes.sha256.isBlank();
+		boolean sha1 = hashes.sha1 != null && !hashes.sha1.isBlank();
+		if (sha512 && !HashUtils.isHex(hashes.sha512, 128)) {
+			return false;
+		}
+		if (sha256 && !HashUtils.isHex(hashes.sha256, 64)) {
+			return false;
+		}
+		if (sha1 && !HashUtils.isHex(hashes.sha1, 40)) {
+			return false;
+		}
+		EntrySource source = RemoteSources.sourceOf(file);
+		if (source == EntrySource.MODRINTH) {
+			if (!HashUtils.isHex(hashes.sha512, 128)) {
+				return false;
+			}
+		} else if (!sha512 && !sha256 && !sha1) {
 			return false;
 		}
 		if (file.size != null && (file.size < 0 || file.size > AutoUpgradeConstants.MAX_DOWNLOAD_BYTES)) {

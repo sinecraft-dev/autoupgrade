@@ -165,6 +165,21 @@ public final class ModrinthHttpClient implements ModrinthApi {
 	}
 
 	@Override
+	public ModrinthModels.ProjectInfo getProjectBySlug(String slug) throws AutoUpgradeException {
+		requireSafeId(slug, "project slug");
+		byte[] response = requestJson("GET", "/project/" + slug, null, Duration.ofSeconds(30));
+		try {
+			ModrinthModels.ProjectInfo project = API_GSON.fromJson(new String(response, StandardCharsets.UTF_8), ModrinthModels.ProjectInfo.class);
+			if (project == null || project.id == null) {
+				throw new AutoUpgradeException("remote.reason.invalid_response", "project");
+			}
+			return project;
+		} catch (JsonParseException e) {
+			throw new AutoUpgradeException("remote.reason.invalid_response", "project");
+		}
+	}
+
+	@Override
 	public void downloadFile(ModrinthModels.VersionFile file, Path destination) throws AutoUpgradeException {
 		if (file == null) {
 			throw new AutoUpgradeException("remote.reason.invalid_file", "missing file");

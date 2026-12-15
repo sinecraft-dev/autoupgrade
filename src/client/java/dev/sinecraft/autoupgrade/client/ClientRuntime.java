@@ -10,8 +10,8 @@ import dev.sinecraft.autoupgrade.core.AutoUpgradeException;
 import dev.sinecraft.autoupgrade.core.BundleExporter;
 import dev.sinecraft.autoupgrade.core.ConfigStore;
 import dev.sinecraft.autoupgrade.core.GameContext;
-import dev.sinecraft.autoupgrade.core.ModrinthHttpClient;
 import dev.sinecraft.autoupgrade.core.OperationReport;
+import dev.sinecraft.autoupgrade.core.RemoteSources;
 import dev.sinecraft.autoupgrade.core.ProcessRestart;
 import dev.sinecraft.autoupgrade.core.StateData;
 import net.minecraft.client.Minecraft;
@@ -74,7 +74,7 @@ public final class ClientRuntime {
 		}
 		context = GameContext.forCurrentInstance(minecraft.gameDirectory.toPath(), loaderName, loaderVersion);
 		config = ConfigStore.load(context.configFile(), Instant.now());
-		engine = new AutoUpgradeEngine(context, new ModrinthHttpClient(context.userAgent()), Clock.systemUTC());
+		engine = new AutoUpgradeEngine(context, RemoteSources.fromEnvironment(context), Clock.systemUTC());
 		engine.acknowledgeStartup();
 		state = engine.loadState();
 		statusMessage = Component.translatable("autoupgrade.status.idle");
@@ -275,8 +275,10 @@ public final class ClientRuntime {
 		statusMessage = Component.translatable("autoupgrade.status.check_done");
 		revision++;
 		if (!report.updated.isEmpty()) {
-			notify(minecraft, Component.translatable("autoupgrade.toast.updates_downloaded.title"),
-				Component.translatable("autoupgrade.toast.restart_required", UiText.pendingNames(fresh.pendingRestart, 3)));
+			notify(minecraft, Component.translatable("autoupgrade.toast.updates_downloaded.title"), restartMessage(report, fresh));
+		} else if (report.dependencySkipped != null && !report.dependencySkipped.isEmpty()) {
+			notify(minecraft, Component.translatable("autoupgrade.toast.dependencies_skipped.title"),
+				Component.translatable("autoupgrade.toast.dependencies_skipped.message", report.dependencySkipped.size(), UiText.reportItemNames(report.dependencySkipped, 3)));
 		} else if (!report.available.isEmpty()) {
 			notify(minecraft, Component.translatable("autoupgrade.toast.updates_available.title"),
 				Component.translatable("autoupgrade.toast.updates_available.message", report.available.size()));
@@ -331,8 +333,10 @@ public final class ClientRuntime {
 				statusMessage = Component.translatable("autoupgrade.status.import_done");
 				revision++;
 				if (!fresh.pendingRestart.isEmpty()) {
-					notify(minecraft, Component.translatable("autoupgrade.toast.import_done.title"),
-						Component.translatable("autoupgrade.toast.restart_required", UiText.pendingNames(fresh.pendingRestart, 3)));
+					notify(minecraft, Component.translatable("autoupgrade.toast.import_done.title"), restartMessage(report, fresh));
+				} else if (report.dependencySkipped != null && !report.dependencySkipped.isEmpty()) {
+					notify(minecraft, Component.translatable("autoupgrade.toast.dependencies_skipped.title"),
+						Component.translatable("autoupgrade.toast.dependencies_skipped.message", report.dependencySkipped.size(), UiText.reportItemNames(report.dependencySkipped, 3)));
 				} else {
 					notify(minecraft, Component.translatable("autoupgrade.toast.import_done.title"),
 						Component.translatable("autoupgrade.toast.import_done.message", report.updated.size() + report.installed.size(), report.noCompatible.size() + report.localIncompatible.size()));
@@ -398,6 +402,17 @@ public final class ClientRuntime {
 			return Component.translatable(error.reasonKey(), detail);
 		}
 		return Component.translatable(error.reasonKey());
+	}
+
+	private static Component restartMessage(OperationReport report, StateData fresh) {
+		var message = Component.translatable("autoupgrade.toast.restart_required", UiText.pendingNames(fresh.pendingRestart, 3));
+		if (report.newDependencies != null && !report.newDependencies.isEmpty()) {
+			message.append(" ").append(Component.translatable("autoupgrade.toast.new_dependencies", UiText.reportItemNames(report.newDependencies, 3)));
+		}
+		if (report.dependencySkipped != null && !report.dependencySkipped.isEmpty()) {
+			message.append(" ").append(Component.translatable("autoupgrade.toast.dependencies_skipped_short", report.dependencySkipped.size()));
+		}
+		return message;
 	}
 
 	private static void notify(Minecraft minecraft, Component title, Component message) {

@@ -166,6 +166,7 @@ public final class BundleImporter {
 		private final Set<String> localShaderNames = new LinkedHashSet<>();
 		private final Set<String> rawResourcePackTopDirs = new LinkedHashSet<>();
 		private final Set<String> reportedResourcePacks = new HashSet<>();
+		private final Set<String> manifestRemoteProjects = new HashSet<>();
 		private long stagingCounter;
 		private long totalExtracted;
 		private int rawRestored;
@@ -182,10 +183,14 @@ public final class BundleImporter {
 
 		private void run() {
 			for (ManifestEntry entry : manifest.entries) {
-				if (EntrySource.MODRINTH.jsonName().equals(entry.source) && entry.modrinth != null) {
-					oldVersionsByProject.putIfAbsent(entry.modrinth.projectId, entry.modrinth.versionNumber);
-					if (entry.modrinth.modVersion != null) {
-						oldModVersionsByProject.putIfAbsent(entry.modrinth.projectId, entry.modrinth.modVersion);
+				RemoteDescriptor descriptor = remoteDescriptor(entry);
+				if (descriptor != null) {
+					manifestRemoteProjects.add(descriptor.projectId);
+					if (descriptor.oldVersion != null) {
+						oldVersionsByProject.putIfAbsent(descriptor.projectId, descriptor.oldVersion);
+					}
+					if (descriptor.oldModVersion != null) {
+						oldModVersionsByProject.putIfAbsent(descriptor.projectId, descriptor.oldModVersion);
 					}
 				}
 			}
@@ -227,29 +232,74 @@ public final class BundleImporter {
 		private record PreparedRemote(RemoteInstallPlanner.PlannedRemote item, Path staged, String destRel, Path destAbs, String modId, String modVersion) {
 		}
 
+		private record RemoteDescriptor(EntrySource source, String projectId, String name, String oldVersion, String oldModVersion) {
+		}
+
+		private RemoteDescriptor remoteDescriptor(ManifestEntry entry) {
+			if (entry == null) {
+				return null;
+			}
+			EntrySource source = EntrySource.fromJson(entry.source).orElse(null);
+			if (source == null) {
+				return null;
+			}
+			if (source == EntrySource.MODRINTH && entry.modrinth != null && entry.modrinth.projectId != null) {
+				String name = entry.modrinth.name != null && !entry.modrinth.name.isBlank() ? entry.modrinth.name : entry.name;
+				return new RemoteDescriptor(source, entry.modrinth.projectId, name, entry.modrinth.versionNumber, entry.modrinth.modVersion);
+			}
+			if (source == EntrySource.GITHUB && entry.sourceRef != null) {
+				Optional<String> repo = SourceHints.normalizeRepo(entry.sourceRef.repo);
+				if (repo.isEmpty()) {
+					return null;
+				}
+				String name = entry.sourceRef.name != null && !entry.sourceRef.name.isBlank() ? entry.sourceRef.name : entry.name;
+				return new RemoteDescriptor(source, RemoteSources.githubProjectKey(repo.get()), name, entry.sourceRef.versionNumber, entry.sourceRef.modVersion);
+			}
+			if (source == EntrySource.CURSEFORGE && entry.sourceRef != null && entry.sourceRef.modId != null && entry.sourceRef.modId.matches("[0-9]{1,20}")) {
+				String name = entry.sourceRef.name != null && !entry.sourceRef.name.isBlank() ? entry.sourceRef.name : entry.name;
+				return new RemoteDescriptor(source, RemoteSources.curseForgeProjectKey(entry.sourceRef.modId), name, entry.sourceRef.versionNumber, entry.sourceRef.modVersion);
+			}
+			return null;
+		}
+
+		private void deleteStaged(Path staged) {
+			try {
+				Files.deleteIfExists(staged);
+			} catch (IOException ignored) {
+			}
+		}
+
 		private void prepareRemotes() {
 			for (ManifestEntry entry : manifest.entries) {
-				if (!EntrySource.MODRINTH.jsonName().equals(entry.source) || entry.modrinth == null) {
+				RemoteDescriptor descriptor = remoteDescriptor(entry);
+				if (descriptor == null || !descriptor.source.isRemote()) {
 					continue;
 				}
 				BundleKind kind = BundleKind.fromManifestName(entry.kind).orElse(null);
 				if (kind == null || !kind.isContent()) {
 					continue;
 				}
-				String displayName = entry.modrinth.name != null && !entry.modrinth.name.isBlank() ? entry.modrinth.name : entry.name;
-				RemoteInstallPlanner planner = new RemoteInstallPlanner(api, context, config);
-				RemoteInstallPlanner.PlanResult plan = planner.planProject(kind, entry.modrinth.projectId, null, displayName);
+				RemoteInstallPlanner planner = new RemoteInstallPlanner(api, context, config, manifestRemoteProjects);
+				RemoteInstallPlanner.PlanResult plan = planner.planProject(kind, descriptor.projectId, null, descriptor.name);
 				report.notes.addAll(plan.notes);
 				if (!plan.success) {
 					report.noCompatible.addAll(plan.noCompatible);
 					report.failed.addAll(plan.failed);
+					report.dependencySkipped.addAll(plan.dependencySkipped);
 					continue;
 				}
 				List<PreparedRemote> rootPrepared = new ArrayList<>();
 				boolean blocked = false;
 				String failedProject = null;
 				boolean rootSelf = false;
-				for (RemoteInstallPlanner.PlannedRemote item : plan.planned) {
+				RemoteInstallPlanner.PlanResult currentPlan = plan;
+				List<RemoteInstallPlanner.PlannedRemote> work = new ArrayList<>(plan.planned);
+				Set<String> queued = new HashSet<>();
+				for (RemoteInstallPlanner.PlannedRemote planned : work) {
+					queued.add(planned.projectId());
+				}
+				for (int workIndex = 0; workIndex < work.size(); workIndex++) {
+					RemoteInstallPlanner.PlannedRemote item = work.get(workIndex);
 					if (preparedByProject.containsKey(item.projectId())) {
 						continue;
 					}
@@ -258,11 +308,13 @@ public final class BundleImporter {
 						api.downloadFile(item.file(), staged);
 						verifyDownloaded(staged, item.file());
 					} catch (AutoUpgradeException e) {
+						deleteStaged(staged);
 						report.failed.add(ReportItem.update(item.displayName(), null, null, item.versionNumber(), "remote.reason.download_failed", safeNetworkDetail(e)).withVersion(item.versionNumber()));
 						failedProject = item.projectId();
 						blocked = true;
 						break;
 					} catch (RuntimeException e) {
+						deleteStaged(staged);
 						report.failed.add(ReportItem.update(item.displayName(), null, null, item.versionNumber(), "remote.reason.download_failed", IoUtils.safeDetail(e)).withVersion(item.versionNumber()));
 						failedProject = item.projectId();
 						blocked = true;
@@ -270,14 +322,21 @@ public final class BundleImporter {
 					}
 					if (item.kind() == BundleKind.MOD && ModCompatibility.readModIdLenient(staged).map("autoupgrade"::equals).orElse(false)) {
 						report.addNote("report.note.skipped_self_mod", item.displayName());
-						try {
-							Files.deleteIfExists(staged);
-						} catch (IOException ignored) {
-						}
+						deleteStaged(staged);
 						if (item.projectId().equals(plan.root.projectId())) {
 							rootSelf = true;
 						}
 						continue;
+					}
+					if (item.kind() == BundleKind.MOD && (item.source() == EntrySource.GITHUB || item.source() == EntrySource.CURSEFORGE)) {
+						Optional<ModCompatibility.Result> explicit = ModCompatibility.explicitRemoteIncompatibility(staged, context);
+						if (explicit.isPresent()) {
+							deleteStaged(staged);
+							ModCompatibility.Result incompatibility = explicit.get();
+							report.noCompatible.add(ReportItem.update(item.displayName(), null, null, item.versionNumber(), incompatibility.reasonKey(), incompatibility.detail()).withVersion(item.versionNumber()));
+							blocked = true;
+							break;
+						}
 					}
 					String destRel;
 					Path destAbs;
@@ -285,6 +344,7 @@ public final class BundleImporter {
 						destRel = item.kind().directory() + "/" + PathSafety.validateFileName(item.file().filename);
 						destAbs = PathSafety.resolveUnder(context.gameDir(), destRel);
 					} catch (AutoUpgradeException e) {
+						deleteStaged(staged);
 						report.failed.add(ReportItem.update(item.displayName(), null, null, item.versionNumber(), e.reasonKey(), e.detail()).withVersion(item.versionNumber()));
 						failedProject = item.projectId();
 						blocked = true;
@@ -293,9 +353,36 @@ public final class BundleImporter {
 					if (item.kind() == BundleKind.RESOURCEPACK) {
 						ResourcePackCompatibility.Result compat = ResourcePackCompatibility.inspect(staged, context);
 						if (!compat.compatible()) {
+							deleteStaged(staged);
 							report.noCompatible.add(ReportItem.update(item.displayName(), destRel, null, item.versionNumber(), "remote.reason.pack_format_incompatible", compat.detail()).withVersion(item.versionNumber()));
 							blocked = true;
 							break;
+						}
+					}
+					if (!item.dependency() && item.source() == EntrySource.GITHUB && item.kind() == BundleKind.MOD) {
+						RemoteInstallPlanner.PlanResult expanded = planner.expandGithubDependencies(currentPlan, staged);
+						report.notes.addAll(expanded.notes);
+						if (!expanded.success) {
+							deleteStaged(staged);
+							report.noCompatible.addAll(expanded.noCompatible);
+							report.failed.addAll(expanded.failed);
+							report.dependencySkipped.addAll(expanded.dependencySkipped);
+							if (expanded.dependencySkipped.isEmpty()) {
+								if (!expanded.failed.isEmpty()) {
+									report.failed.add(ReportItem.update(item.displayName(), null, null, item.versionNumber(), "remote.reason.required_dependency_failed", item.projectId()).withVersion(item.versionNumber()));
+								} else {
+									report.noCompatible.add(ReportItem.update(item.displayName(), null, null, item.versionNumber(), "remote.reason.required_dependency_unavailable", item.projectId()).withVersion(item.versionNumber()));
+								}
+							}
+							blocked = true;
+							failedProject = null;
+							break;
+						}
+						currentPlan = expanded;
+						for (RemoteInstallPlanner.PlannedRemote plannedItem : expanded.planned) {
+							if (queued.add(plannedItem.projectId())) {
+								work.add(plannedItem);
+							}
 						}
 					}
 					ModCompatibility.ModMetadata modMetadata = item.kind() == BundleKind.MOD ? ModCompatibility.readModMetadataLenient(staged).orElse(null) : null;
@@ -305,10 +392,7 @@ public final class BundleImporter {
 				}
 				if (rootSelf) {
 					for (PreparedRemote prepared : rootPrepared) {
-						try {
-							Files.deleteIfExists(prepared.staged);
-						} catch (IOException ignored) {
-						}
+						deleteStaged(prepared.staged);
 					}
 					continue;
 				}
@@ -317,10 +401,7 @@ public final class BundleImporter {
 						report.failed.add(ReportItem.update(plan.root.displayName(), null, null, plan.root.versionNumber(), "remote.reason.required_dependency_failed", failedProject).withVersion(plan.root.versionNumber()));
 					}
 					for (PreparedRemote prepared : rootPrepared) {
-						try {
-							Files.deleteIfExists(prepared.staged);
-						} catch (IOException ignored) {
-						}
+						deleteStaged(prepared.staged);
 					}
 					continue;
 				}
@@ -336,33 +417,7 @@ public final class BundleImporter {
 		}
 
 		private void verifyDownloaded(Path staged, ModrinthModels.VersionFile file) throws AutoUpgradeException {
-			HashUtils.Hashes actual;
-			try {
-				actual = HashUtils.hash(staged);
-			} catch (IOException e) {
-				throw new AutoUpgradeException("remote.reason.download_failed", file.filename);
-			}
-			if (file.size != null && file.size > 0 && actual.size() != file.size) {
-				try {
-					Files.deleteIfExists(staged);
-				} catch (IOException ignored) {
-				}
-				throw new AutoUpgradeException("remote.reason.size_mismatch", file.filename);
-			}
-			if (!HashUtils.verifyHex(file.hashes.sha512, actual.sha512())) {
-				try {
-					Files.deleteIfExists(staged);
-				} catch (IOException ignored) {
-				}
-				throw new AutoUpgradeException("remote.reason.hash_mismatch", file.filename + " SHA-512");
-			}
-			if (file.hashes.sha1 != null && !file.hashes.sha1.isBlank() && !HashUtils.verifyHex(file.hashes.sha1, actual.sha1())) {
-				try {
-					Files.deleteIfExists(staged);
-				} catch (IOException ignored) {
-				}
-				throw new AutoUpgradeException("remote.reason.hash_mismatch", file.filename + " SHA-1");
-			}
+			RemoteFileVerifier.verify(staged, file);
 		}
 
 		private void restoreRawFiles() {
@@ -563,6 +618,10 @@ public final class BundleImporter {
 				installedItem.oldModVersion = oldModVersionsByProject.get(item.projectId());
 				installedItem.modVersion = prepared.modVersion();
 				report.updated.add(installedItem);
+				if (item.dependency() && !manifestRemoteProjects.contains(item.projectId())) {
+					String requester = requesterName(item.requestedBy());
+					report.newDependencies.add(ReportItem.update(item.displayName(), prepared.destRel, null, item.versionNumber(), "remote.reason.new_dependency", requester).withVersion(item.versionNumber()));
+				}
 
 				TrackedEntry tracked = new TrackedEntry();
 				tracked.projectId = item.projectId();
@@ -576,11 +635,47 @@ public final class BundleImporter {
 				tracked.name = item.displayName();
 				tracked.versionType = item.version().versionType;
 				tracked.sourceBundle = manifest.bundleId;
+				tracked.source = item.source().jsonName();
+				if (item.source() == EntrySource.GITHUB) {
+					tracked.repo = item.version().repo;
+					if (item.version().id != null) {
+						String[] parts = item.version().id.split("-");
+						if (parts.length >= 3) {
+							tracked.releaseId = parts[1];
+							tracked.assetId = parts[2];
+						}
+					}
+				} else if (item.source() == EntrySource.CURSEFORGE) {
+					if (item.projectId().startsWith(RemoteSources.PROJECT_CURSEFORGE_PREFIX)) {
+						tracked.modId = item.projectId().substring(RemoteSources.PROJECT_CURSEFORGE_PREFIX.length());
+					}
+					if (item.version().id != null && item.version().id.startsWith(RemoteSources.VERSION_CURSEFORGE_PREFIX)) {
+						tracked.fileId = item.version().id.substring(RemoteSources.VERSION_CURSEFORGE_PREFIX.length());
+					}
+				}
 				newTracked.add(tracked);
 
 				addPending(item.displayName(), prepared.destRel, item.versionNumber(), item.kind().manifestName(), "restart.reason.content_installed");
 				report.restartRequired.add(ReportItem.update(item.displayName(), prepared.destRel, null, item.versionNumber(), "restart.reason.content_installed", null).withVersion(item.versionNumber()));
 			}
+		}
+
+		private String requesterName(String projectId) {
+			if (projectId == null || projectId.isBlank()) {
+				return "?";
+			}
+			for (PreparedRemote prepared : preparedOrder) {
+				if (projectId.equals(prepared.item.projectId())) {
+					return prepared.item.displayName();
+				}
+			}
+			for (ManifestEntry entry : manifest.entries) {
+				RemoteDescriptor descriptor = remoteDescriptor(entry);
+				if (descriptor != null && projectId.equals(descriptor.projectId) && descriptor.name != null && !descriptor.name.isBlank()) {
+					return descriptor.name;
+				}
+			}
+			return projectId;
 		}
 
 		private void restoreOptionsFile() {

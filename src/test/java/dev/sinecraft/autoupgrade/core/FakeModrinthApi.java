@@ -122,6 +122,19 @@ public final class FakeModrinthApi implements ModrinthApi {
 	}
 
 	@Override
+	public ModrinthModels.ProjectInfo getProjectBySlug(String slug) {
+		if (slug == null) {
+			return null;
+		}
+		for (ModrinthModels.ProjectInfo project : projects.values()) {
+			if (slug.equalsIgnoreCase(project.slug) || slug.equalsIgnoreCase(project.id)) {
+				return project;
+			}
+		}
+		return null;
+	}
+
+	@Override
 	public Map<String, ModrinthModels.ProjectInfo> getProjects(Collection<String> projectIds) {
 		Map<String, ModrinthModels.ProjectInfo> result = new LinkedHashMap<>();
 		for (String id : projectIds) {

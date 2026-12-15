@@ -12,6 +12,8 @@ public final class ModrinthModels {
 		public String slug;
 		public String title;
 		public String projectType;
+		public String sourceUrl;
+		public String issuesUrl;
 		public List<String> loaders = new ArrayList<>();
 		public List<String> gameVersions = new ArrayList<>();
 	}
@@ -19,6 +21,10 @@ public final class ModrinthModels {
 	public static final class VersionInfo {
 		public String id;
 		public String projectId;
+		public String source;
+		public String repo;
+		public String compatibilityText;
+		public String kindHint;
 		public String versionNumber;
 		public String name;
 		public String versionType;
@@ -32,6 +38,7 @@ public final class ModrinthModels {
 	public static final class VersionFile {
 		public String filename;
 		public String url;
+		public String source;
 		public FileHashes hashes;
 		public Long size;
 		public Boolean primary;

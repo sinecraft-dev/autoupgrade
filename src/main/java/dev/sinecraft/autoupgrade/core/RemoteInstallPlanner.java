@@ -1,5 +1,6 @@
 package dev.sinecraft.autoupgrade.core;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -15,21 +16,32 @@ public final class RemoteInstallPlanner {
 	private final ModrinthApi api;
 	private final GameContext context;
 	private final AutoUpgradeConfig config;
+	private final Set<String> providedProjectIds;
 	private final Map<String, PlannedRemote> plannedByProject = new LinkedHashMap<>();
 	private final Map<String, List<ModrinthModels.VersionInfo>> projectVersionsCache = new LinkedHashMap<>();
 	private final Map<String, ModrinthModels.VersionInfo> versionCache = new LinkedHashMap<>();
 	private final List<ReportItem> noCompatible = new ArrayList<>();
 	private final List<ReportItem> failed = new ArrayList<>();
+	private final List<ReportItem> dependencySkipped = new ArrayList<>();
 	private final List<ReportItem> notes = new ArrayList<>();
 	private final Set<String> noteSeen = new LinkedHashSet<>();
 
 	public RemoteInstallPlanner(ModrinthApi api, GameContext context, AutoUpgradeConfig config) {
+		this(api, context, config, Set.of());
+	}
+
+	public RemoteInstallPlanner(ModrinthApi api, GameContext context, AutoUpgradeConfig config, Set<String> providedProjectIds) {
 		this.api = api;
 		this.context = context;
 		this.config = config;
+		this.providedProjectIds = providedProjectIds == null ? Set.of() : Set.copyOf(providedProjectIds);
 	}
 
 	public record PlannedRemote(String projectId, BundleKind kind, ModrinthModels.VersionInfo version, ModrinthModels.VersionFile file, boolean dependency, String requestedBy) {
+		public EntrySource source() {
+			return RemoteSources.sourceOf(version);
+		}
+
 		public String displayName() {
 			if (version.name != null && !version.name.isBlank()) {
 				return version.name;
@@ -48,14 +60,16 @@ public final class RemoteInstallPlanner {
 		public final List<PlannedRemote> planned;
 		public final List<ReportItem> noCompatible;
 		public final List<ReportItem> failed;
+		public final List<ReportItem> dependencySkipped;
 		public final List<ReportItem> notes;
 
-		private PlanResult(boolean success, PlannedRemote root, List<PlannedRemote> planned, List<ReportItem> noCompatible, List<ReportItem> failed, List<ReportItem> notes) {
+		private PlanResult(boolean success, PlannedRemote root, List<PlannedRemote> planned, List<ReportItem> noCompatible, List<ReportItem> failed, List<ReportItem> dependencySkipped, List<ReportItem> notes) {
 			this.success = success;
 			this.root = root;
 			this.planned = List.copyOf(planned);
 			this.noCompatible = List.copyOf(noCompatible);
 			this.failed = List.copyOf(failed);
+			this.dependencySkipped = List.copyOf(dependencySkipped);
 			this.notes = List.copyOf(notes);
 		}
 	}
@@ -76,7 +90,11 @@ public final class RemoteInstallPlanner {
 				List<ModrinthModels.VersionInfo> versions = projectVersions(projectId);
 				rootVersion = VersionResolver.selectBest(versions, kind, context, config).orElse(null);
 			} catch (AutoUpgradeException e) {
-				failed.add(ReportItem.update(displayName, null, null, null, "remote.reason.check_failed", safeDetail(e)).withVersion(null));
+				String reasonKey = "remote.reason.check_failed";
+				if ("remote.reason.curseforge_key_missing".equals(e.reasonKey()) || "remote.reason.source_unavailable".equals(e.reasonKey())) {
+					reasonKey = e.reasonKey();
+				}
+				failed.add(ReportItem.update(displayName, null, null, null, reasonKey, safeDetail(e)).withVersion(null));
 				return blocked(null, null);
 			}
 			if (rootVersion == null) {
@@ -103,6 +121,68 @@ public final class RemoteInstallPlanner {
 		return build(rootVersion, kind, kind, name);
 	}
 
+	public PlanResult expandGithubDependencies(PlanResult basePlan, Path stagedRootJar) {
+		if (basePlan == null || !basePlan.success || basePlan.root == null || stagedRootJar == null) {
+			return basePlan;
+		}
+		PlannedRemote root = basePlan.root;
+		if (root.source() != EntrySource.GITHUB || root.kind() != BundleKind.MOD) {
+			return basePlan;
+		}
+		if (!(api instanceof RemoteSources remoteSources)) {
+			return basePlan;
+		}
+		List<String> dependencyIds = ModCompatibility.requiredDependencyIds(stagedRootJar);
+		for (String modId : dependencyIds) {
+			if (plannedByProject.size() >= MAX_DEPENDENCIES) {
+				failed.add(ReportItem.update(root.displayName(), null, null, root.versionNumber(), "remote.reason.too_many_dependencies", String.valueOf(plannedByProject.size())));
+				return blocked(root, List.of());
+			}
+			ModrinthModels.VersionInfo depVersion;
+			try {
+				Optional<ModrinthModels.VersionInfo> resolved = remoteSources.resolveDependencyVersion(modId, context, config);
+				if (resolved.isEmpty()) {
+					noCompatible.add(ReportItem.update(modId, null, null, null, "remote.reason.dependency_no_compatible", modId + " (required by " + root.displayName() + ")"));
+					return blocked(root, List.of());
+				}
+				depVersion = resolved.get();
+			} catch (AutoUpgradeException e) {
+				failed.add(ReportItem.update(modId, null, null, null, "remote.reason.dependency_check_failed", safeDetail(e)));
+				return blocked(root, List.of());
+			}
+			String depId = depVersion.projectId;
+			if (depId == null || depId.isBlank()) {
+				failed.add(ReportItem.update(modId, null, null, depVersion.versionNumber, "remote.reason.invalid_response", "dependency has no project id"));
+				return blocked(root, List.of());
+			}
+			if (plannedByProject.containsKey(depId)) {
+				continue;
+			}
+			if (!config.autoInstallRequiredDependencies) {
+				if (providedProjectIds.contains(depId)) {
+					continue;
+				}
+				dependencySkipped.add(ReportItem.update(modId, null, null, null, "remote.reason.dependency_install_disabled", modId + " (required by " + root.displayName() + ")"));
+				return blocked(root, List.of());
+			}
+			if (!VersionResolver.isCompatible(depVersion, BundleKind.MOD, context, config)) {
+				noCompatible.add(ReportItem.update(modId, null, null, depVersion.versionNumber, "remote.reason.dependency_no_compatible", depId + " (required by " + root.displayName() + ")").withVersion(depVersion.versionNumber));
+				return blocked(root, List.of());
+			}
+			Optional<ModrinthModels.VersionFile> depFile = VersionResolver.usableFile(depVersion);
+			if (depFile.isEmpty()) {
+				failed.add(ReportItem.update(modId, null, null, depVersion.versionNumber, "remote.reason.invalid_file", depId).withVersion(depVersion.versionNumber));
+				return blocked(root, List.of());
+			}
+			PlannedRemote planned = new PlannedRemote(depId, BundleKind.MOD, depVersion, depFile.get(), true, root.projectId());
+			plannedByProject.put(depId, planned);
+			if (!resolveDependencies(planned, BundleKind.MOD)) {
+				return new PlanResult(false, root, List.of(), noCompatible, failed, dependencySkipped, notes);
+			}
+		}
+		return new PlanResult(true, root, new ArrayList<>(plannedByProject.values()), noCompatible, failed, dependencySkipped, notes);
+	}
+
 	private PlanResult build(ModrinthModels.VersionInfo rootVersion, BundleKind rootKind, BundleKind planKind, String displayName) {
 		Optional<ModrinthModels.VersionFile> rootFile = VersionResolver.usableFile(rootVersion);
 		if (rootFile.isEmpty()) {
@@ -119,22 +199,25 @@ public final class RemoteInstallPlanner {
 		boolean ok = resolveDependencies(root, planKind);
 		if (!ok) {
 			PlannedRemote failedRoot = root;
+			if (!dependencySkipped.isEmpty()) {
+				return new PlanResult(false, failedRoot, List.of(), noCompatible, failed, dependencySkipped, notes);
+			}
 			if (!failed.isEmpty()) {
 				failed.add(ReportItem.update(displayName, null, null, rootVersion.versionNumber, "remote.reason.required_dependency_failed", rootVersion.projectId).withVersion(rootVersion.versionNumber));
 			} else {
 				noCompatible.add(ReportItem.update(displayName, null, null, rootVersion.versionNumber, "remote.reason.required_dependency_unavailable", rootVersion.projectId).withVersion(rootVersion.versionNumber));
 			}
-			return new PlanResult(false, failedRoot, List.of(), noCompatible, failed, notes);
+			return new PlanResult(false, failedRoot, List.of(), noCompatible, failed, dependencySkipped, notes);
 		}
 		if (plannedByProject.size() > MAX_DEPENDENCIES) {
 			failed.add(ReportItem.update(displayName, null, null, rootVersion.versionNumber, "remote.reason.too_many_dependencies", String.valueOf(plannedByProject.size())));
-			return new PlanResult(false, root, List.of(), noCompatible, failed, notes);
+			return new PlanResult(false, root, List.of(), noCompatible, failed, dependencySkipped, notes);
 		}
-		return new PlanResult(true, root, new ArrayList<>(plannedByProject.values()), noCompatible, failed, notes);
+		return new PlanResult(true, root, new ArrayList<>(plannedByProject.values()), noCompatible, failed, dependencySkipped, notes);
 	}
 
 	private PlanResult blocked(PlannedRemote root, List<PlannedRemote> planned) {
-		return new PlanResult(false, root, planned == null ? List.of() : planned, noCompatible, failed, notes);
+		return new PlanResult(false, root, planned == null ? List.of() : planned, noCompatible, failed, dependencySkipped, notes);
 	}
 
 	private boolean resolveDependencies(PlannedRemote parent, BundleKind parentKind) {
@@ -175,12 +258,18 @@ public final class RemoteInstallPlanner {
 		if (depProjectId != null && depProjectId.isBlank()) {
 			depProjectId = null;
 		}
+		if (!config.autoInstallRequiredDependencies && depProjectId != null && providedProjectIds.contains(depProjectId)) {
+			return true;
+		}
 		if (dependency.versionId != null && !dependency.versionId.isBlank()) {
 			try {
 				ModrinthModels.VersionInfo pinned = getVersionCached(dependency.versionId);
 				if (depProjectId == null && pinned.projectId != null && !pinned.projectId.isBlank()) {
 					depProjectId = pinned.projectId;
 					if (plannedByProject.containsKey(depProjectId)) {
+						return true;
+					}
+					if (!config.autoInstallRequiredDependencies && providedProjectIds.contains(depProjectId)) {
 						return true;
 					}
 				}
@@ -193,6 +282,16 @@ public final class RemoteInstallPlanner {
 					return false;
 				}
 			}
+		}
+		if (depVersion == null && depProjectId != null && plannedByProject.containsKey(depProjectId)) {
+			return true;
+		}
+		if (!config.autoInstallRequiredDependencies) {
+			if (depProjectId != null && providedProjectIds.contains(depProjectId)) {
+				return true;
+			}
+			dependencySkipped.add(ReportItem.update(dependencyLabel(dependency), null, null, null, "remote.reason.dependency_install_disabled", dependencyLabel(dependency) + " (required by " + parent.displayName() + ")"));
+			return false;
 		}
 		if (depVersion == null && depProjectId != null) {
 			try {

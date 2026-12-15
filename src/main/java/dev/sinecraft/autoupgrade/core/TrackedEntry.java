@@ -12,6 +12,12 @@ public final class TrackedEntry {
 	public String name;
 	public String versionType;
 	public String sourceBundle;
+	public String source;
+	public String repo;
+	public String modId;
+	public String releaseId;
+	public String assetId;
+	public String fileId;
 
 	public TrackedEntry copy() {
 		TrackedEntry copy = new TrackedEntry();
@@ -26,7 +32,17 @@ public final class TrackedEntry {
 		copy.name = name;
 		copy.versionType = versionType;
 		copy.sourceBundle = sourceBundle;
+		copy.source = source;
+		copy.repo = repo;
+		copy.modId = modId;
+		copy.releaseId = releaseId;
+		copy.assetId = assetId;
+		copy.fileId = fileId;
 		return copy;
+	}
+
+	public EntrySource entrySource() {
+		return EntrySource.fromJson(source).orElse(EntrySource.MODRINTH);
 	}
 
 	public boolean isContentKind() {

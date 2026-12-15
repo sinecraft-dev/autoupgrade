@@ -18,6 +18,9 @@ public final class ConfigScreen extends Screen {
 	private Button channelButton;
 	private Button includePacksButton;
 	private Button backupButton;
+	private Button autoInstallButton;
+	private Button githubButton;
+	private Button curseForgeButton;
 	private Button bundlesButton;
 	private Button checkButton;
 	private Button updateButton;
@@ -51,6 +54,12 @@ public final class ConfigScreen extends Screen {
 			config -> config.includeResourcePacksAndShaders, (config, value) -> config.includeResourcePacksAndShaders = value);
 		backupButton = addToggle(rightX, top + rowStep, columnWidth, "autoupgrade.option.backup",
 			config -> config.backupOldFiles, (config, value) -> config.backupOldFiles = value);
+		autoInstallButton = addToggle(panelLeft, top + rowStep * 2, columnWidth, "autoupgrade.option.auto_install_dependencies",
+			config -> config.autoInstallRequiredDependencies, (config, value) -> config.autoInstallRequiredDependencies = value);
+		githubButton = addToggle(panelLeft, top + rowStep * 3, columnWidth, "autoupgrade.option.github_source",
+			config -> config.enableGitHubSource, (config, value) -> config.enableGitHubSource = value);
+		curseForgeButton = addToggle(rightX, top + rowStep * 3, columnWidth, "autoupgrade.option.curseforge_source",
+			config -> config.enableCurseForgeSource, (config, value) -> config.enableCurseForgeSource = value);
 
 		channelButton = addRenderableWidget(Button.builder(Component.empty(), button -> {
 			AutoUpgradeConfig config = ClientRuntime.config();
@@ -59,32 +68,31 @@ public final class ConfigScreen extends Screen {
 				: dev.sinecraft.autoupgrade.core.UpdateChannel.RELEASE;
 			ClientRuntime.saveConfig();
 			updateLabels();
-		}).bounds(panelLeft, top + rowStep * 2, columnWidth, 20).build());
+		}).bounds(rightX, top + rowStep * 2, columnWidth, 20).build());
 
+		checkButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.check"), button ->
+			ClientRuntime.startCheck(minecraft, false, false, true, this)).bounds(panelLeft, top + rowStep * 4, columnWidth, 20).build());
+		updateButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.update_now"), button ->
+			ClientRuntime.startCheck(minecraft, false, true, true, this)).bounds(rightX, top + rowStep * 4, columnWidth, 20).build());
+
+		statusTop = top + rowStep * 5 + 4;
+		footerY = height - 26;
+		int footerGap = 4;
+		int footerWidth = (panelWidth - footerGap * 3) / 4;
 		bundlesButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.bundles"), button -> {
 			if (minecraft != null) {
 				minecraft.setScreen(new BundleScreen(this));
 			}
-		}).bounds(rightX, top + rowStep * 2, columnWidth, 20).build());
-
-		checkButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.check"), button ->
-			ClientRuntime.startCheck(minecraft, false, false, true, this)).bounds(panelLeft, top + rowStep * 3, columnWidth, 20).build());
-		updateButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.update_now"), button ->
-			ClientRuntime.startCheck(minecraft, false, true, true, this)).bounds(rightX, top + rowStep * 3, columnWidth, 20).build());
-
-		statusTop = top + rowStep * 4 + 4;
-		footerY = height - 26;
-		int footerGap = 4;
-		int footerWidth = (panelWidth - footerGap * 2) / 3;
+		}).bounds(panelLeft, footerY, footerWidth, 20).build());
 		reportButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.report"), button -> {
 			if (minecraft != null) {
 				minecraft.setScreen(new ReportScreen(this, ClientRuntime.state().lastReport));
 			}
-		}).bounds(panelLeft, footerY, footerWidth, 20).build());
+		}).bounds(panelLeft + footerWidth + footerGap, footerY, footerWidth, 20).build());
 		restartButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.restart"), button ->
-			ClientRuntime.openRestartConfirm(minecraft, this)).bounds(panelLeft + footerWidth + footerGap, footerY, footerWidth, 20).build());
+			ClientRuntime.openRestartConfirm(minecraft, this)).bounds(panelLeft + (footerWidth + footerGap) * 2, footerY, footerWidth, 20).build());
 		addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.done"), button -> close())
-			.bounds(panelLeft + (footerWidth + footerGap) * 2, footerY, footerWidth, 20).build());
+			.bounds(panelLeft + (footerWidth + footerGap) * 3, footerY, footerWidth, 20).build());
 		updateLabels();
 	}
 
@@ -106,6 +114,9 @@ public final class ConfigScreen extends Screen {
 		autoDownloadButton.setMessage(UiText.optionLabel("autoupgrade.option.auto_download", config.autoDownload));
 		includePacksButton.setMessage(UiText.optionLabel("autoupgrade.option.include_packs", config.includeResourcePacksAndShaders));
 		backupButton.setMessage(UiText.optionLabel("autoupgrade.option.backup", config.backupOldFiles));
+		autoInstallButton.setMessage(UiText.optionLabel("autoupgrade.option.auto_install_dependencies", config.autoInstallRequiredDependencies));
+		githubButton.setMessage(UiText.optionLabel("autoupgrade.option.github_source", config.enableGitHubSource));
+		curseForgeButton.setMessage(UiText.optionLabel("autoupgrade.option.curseforge_source", config.enableCurseForgeSource));
 		channelButton.setMessage(Component.translatable("autoupgrade.option.channel")
 			.append(": ")
 			.append(Component.translatable(config.updateChannel.translationKey())));

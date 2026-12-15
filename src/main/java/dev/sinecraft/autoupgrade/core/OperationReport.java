@@ -22,6 +22,8 @@ public final class OperationReport {
 	public List<ReportItem> noCompatible = new ArrayList<>();
 	public List<ReportItem> localIncompatible = new ArrayList<>();
 	public List<ReportItem> failed = new ArrayList<>();
+	public List<ReportItem> newDependencies = new ArrayList<>();
+	public List<ReportItem> dependencySkipped = new ArrayList<>();
 	public List<ReportItem> restartRequired = new ArrayList<>();
 	public List<ReportItem> notes = new ArrayList<>();
 

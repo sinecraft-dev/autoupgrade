@@ -5,6 +5,8 @@ import java.util.Optional;
 
 public enum EntrySource {
 	MODRINTH("modrinth"),
+	GITHUB("github"),
+	CURSEFORGE("curseforge"),
 	LOCAL("local"),
 	RAW("raw");
 
@@ -16,6 +18,10 @@ public enum EntrySource {
 
 	public String jsonName() {
 		return jsonName;
+	}
+
+	public boolean isRemote() {
+		return this == MODRINTH || this == GITHUB || this == CURSEFORGE;
 	}
 
 	public static Optional<EntrySource> fromJson(String value) {

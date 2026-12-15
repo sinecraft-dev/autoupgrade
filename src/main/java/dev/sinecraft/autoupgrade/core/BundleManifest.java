@@ -34,4 +34,27 @@ public final class BundleManifest {
 		public List<String> loaders = new ArrayList<>();
 		public Long size;
 	}
+
+	public static final class SourceRef {
+		public String repo;
+		public String modId;
+		public String releaseId;
+		public String assetId;
+		public String fileId;
+		public String tagName;
+		public String versionId;
+		public String versionNumber;
+		public String modVersion;
+		public String name;
+		public String downloadUrl;
+		public String filename;
+		public String versionType;
+		public String datePublished;
+		public String sha1;
+		public String sha256;
+		public String sha512;
+		public List<String> gameVersions = new ArrayList<>();
+		public List<String> loaders = new ArrayList<>();
+		public Long size;
+	}
 }

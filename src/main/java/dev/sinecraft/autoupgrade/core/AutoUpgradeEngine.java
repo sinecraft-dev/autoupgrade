@@ -50,7 +50,7 @@ public final class AutoUpgradeEngine {
 		Instant now = clock.instant();
 		Path output = nextBundlePath(now);
 		try {
-			BundleExporter.ExportOutcome outcome = new BundleExporter(context, api, clock).exportBundle(output);
+			BundleExporter.ExportOutcome outcome = new BundleExporter(context, api, clock).exportBundle(output, config);
 			StateData state = loadState();
 			state.lastReport = outcome.report();
 			saveState(state);
@@ -165,6 +165,18 @@ public final class AutoUpgradeEngine {
 			for (TrackedEntry entry : state.tracked) {
 				snapshot.add(entry.copy());
 			}
+			Set<String> providedProjects = new HashSet<>();
+			for (TrackedEntry entry : snapshot) {
+				if (entry.projectId == null || entry.path == null) {
+					continue;
+				}
+				try {
+					if (Files.isRegularFile(PathSafety.resolveUnder(context.gameDir(), entry.path))) {
+						providedProjects.add(entry.projectId);
+					}
+				} catch (AutoUpgradeException ignored) {
+				}
+			}
 			int rootIndex = 0;
 			Set<String> updatedThisRun = new HashSet<>();
 			for (TrackedEntry entry : snapshot) {
@@ -213,7 +225,7 @@ public final class AutoUpgradeEngine {
 					continue;
 				}
 				rootIndex++;
-				processUpdateRoot(config, state, report, entry, kind, candidate, fileMissing, stagingRoot.resolve("root-" + rootIndex), updatedThisRun);
+				processUpdateRoot(config, state, report, entry, kind, candidate, fileMissing, stagingRoot.resolve("root-" + rootIndex), updatedThisRun, providedProjects);
 			}
 			if (skippedBySettings > 0) {
 				report.addNote("report.note.resourcepack_updates_disabled", String.valueOf(skippedBySettings));
@@ -231,13 +243,14 @@ public final class AutoUpgradeEngine {
 		}
 	}
 
-	private void processUpdateRoot(AutoUpgradeConfig config, StateData state, OperationReport report, TrackedEntry rootEntry, BundleKind rootKind, ModrinthModels.VersionInfo candidate, boolean fileMissing, Path staging, Set<String> updatedThisRun) {
-		RemoteInstallPlanner planner = new RemoteInstallPlanner(api, context, config);
+	private void processUpdateRoot(AutoUpgradeConfig config, StateData state, OperationReport report, TrackedEntry rootEntry, BundleKind rootKind, ModrinthModels.VersionInfo candidate, boolean fileMissing, Path staging, Set<String> updatedThisRun, Set<String> providedProjects) {
+		RemoteInstallPlanner planner = new RemoteInstallPlanner(api, context, config, providedProjects);
 		RemoteInstallPlanner.PlanResult plan = planner.planExact(rootKind, candidate, displayName(rootEntry));
 		report.notes.addAll(plan.notes);
 		if (!plan.success) {
 			report.noCompatible.addAll(plan.noCompatible);
 			report.failed.addAll(plan.failed);
+			report.dependencySkipped.addAll(plan.dependencySkipped);
 			return;
 		}
 		List<PendingItem> pendingItems = new ArrayList<>();
@@ -251,7 +264,14 @@ public final class AutoUpgradeEngine {
 			return;
 		}
 		int index = 0;
-		for (RemoteInstallPlanner.PlannedRemote item : plan.planned) {
+		RemoteInstallPlanner.PlanResult currentPlan = plan;
+		List<RemoteInstallPlanner.PlannedRemote> work = new ArrayList<>(plan.planned);
+		Set<String> queued = new HashSet<>();
+		for (RemoteInstallPlanner.PlannedRemote planned : work) {
+			queued.add(planned.projectId());
+		}
+		for (int workIndex = 0; workIndex < work.size(); workIndex++) {
+			RemoteInstallPlanner.PlannedRemote item = work.get(workIndex);
 			boolean isRoot = item.projectId().equals(rootEntry.projectId);
 			TrackedEntry existingDependency = isRoot ? null : findTracked(state, item.projectId());
 			if (existingDependency != null && sameVersion(item.version(), existingDependency)) {
@@ -289,19 +309,37 @@ public final class AutoUpgradeEngine {
 				api.downloadFile(item.file(), staged);
 				verifyDownloaded(staged, item.file());
 			} catch (AutoUpgradeException e) {
+				deleteStagedFile(staged);
 				report.failed.add(ReportItem.update(item.displayName(), destRel, null, item.versionNumber(), "remote.reason.download_failed", safeDetail(e)).withVersion(item.versionNumber()));
 				failedProject = item.projectId();
 				blocked = true;
 				break;
 			} catch (RuntimeException e) {
+				deleteStagedFile(staged);
 				report.failed.add(ReportItem.update(item.displayName(), destRel, null, item.versionNumber(), "remote.reason.download_failed", IoUtils.safeDetail(e)).withVersion(item.versionNumber()));
 				failedProject = item.projectId();
 				blocked = true;
 				break;
 			}
+			if (item.kind() == BundleKind.MOD && (item.source() == EntrySource.GITHUB || item.source() == EntrySource.CURSEFORGE)) {
+				Optional<ModCompatibility.Result> explicit = ModCompatibility.explicitRemoteIncompatibility(staged, context);
+				if (explicit.isPresent()) {
+					deleteStagedFile(staged);
+					ModCompatibility.Result incompatibility = explicit.get();
+					report.noCompatible.add(ReportItem.update(item.displayName(), destRel, null, item.versionNumber(), incompatibility.reasonKey(), incompatibility.detail()).withVersion(item.versionNumber()));
+					if (isRoot) {
+						noCompatibleRoot = item.projectId();
+					} else {
+						failedProject = item.projectId();
+					}
+					blocked = true;
+					break;
+				}
+			}
 			if (item.kind() == BundleKind.RESOURCEPACK) {
 				ResourcePackCompatibility.Result compat = ResourcePackCompatibility.inspect(staged, context);
 				if (!compat.compatible()) {
+					deleteStagedFile(staged);
 					report.noCompatible.add(ReportItem.update(item.displayName(), destRel, null, item.versionNumber(), "remote.reason.pack_format_incompatible", compat.detail()).withVersion(item.versionNumber()));
 					if (isRoot) {
 						noCompatibleRoot = item.projectId();
@@ -314,12 +352,39 @@ public final class AutoUpgradeEngine {
 			}
 			if (item.kind() == BundleKind.MOD && ModCompatibility.readModIdLenient(staged).map("autoupgrade"::equals).orElse(false)) {
 				report.addNote("report.note.skipped_self_mod", item.displayName());
+				deleteStagedFile(staged);
 				if (isRoot) {
 					noCompatibleRoot = item.projectId();
 					blocked = true;
 					break;
 				}
 				continue;
+			}
+			if (isRoot && item.source() == EntrySource.GITHUB && item.kind() == BundleKind.MOD) {
+				RemoteInstallPlanner.PlanResult expanded = planner.expandGithubDependencies(currentPlan, staged);
+				report.notes.addAll(expanded.notes);
+				if (!expanded.success) {
+					deleteStagedFile(staged);
+					report.noCompatible.addAll(expanded.noCompatible);
+					report.failed.addAll(expanded.failed);
+					report.dependencySkipped.addAll(expanded.dependencySkipped);
+					if (expanded.dependencySkipped.isEmpty()) {
+						if (!expanded.failed.isEmpty()) {
+							report.failed.add(ReportItem.update(displayName(rootEntry), rootEntry.path, rootEntry.versionNumber, candidate.versionNumber, "remote.reason.required_dependency_failed", rootEntry.projectId).withVersion(candidate.versionNumber));
+						} else {
+							report.noCompatible.add(ReportItem.update(displayName(rootEntry), rootEntry.path, rootEntry.versionNumber, candidate.versionNumber, "remote.reason.required_dependency_unavailable", rootEntry.projectId).withVersion(candidate.versionNumber));
+						}
+					}
+					blocked = true;
+					failedProject = null;
+					break;
+				}
+				currentPlan = expanded;
+				for (RemoteInstallPlanner.PlannedRemote planned : expanded.planned) {
+					if (queued.add(planned.projectId())) {
+						work.add(planned);
+					}
+				}
 			}
 			pendingItems.add(new PendingItem(item, staged, destRel, destAbs, isRoot));
 		}
@@ -336,12 +401,13 @@ public final class AutoUpgradeEngine {
 
 		boolean dependencyFailed = false;
 		PendingItem rootItem = null;
+		String rootDisplayName = candidate.name != null && !candidate.name.isBlank() ? candidate.name : displayName(rootEntry);
 		for (PendingItem pendingItem : pendingItems) {
 			if (pendingItem.isRoot) {
 				rootItem = pendingItem;
 				continue;
 			}
-			if (installOne(config, state, report, pendingItem, null, false)) {
+			if (installOne(config, state, report, pendingItem, rootEntry, false, rootDisplayName)) {
 				updatedThisRun.add(pendingItem.item.projectId());
 			} else {
 				dependencyFailed = true;
@@ -354,7 +420,7 @@ public final class AutoUpgradeEngine {
 			}
 			return;
 		}
-		if (rootItem != null && installOne(config, state, report, rootItem, rootEntry, fileMissing)) {
+		if (rootItem != null && installOne(config, state, report, rootItem, rootEntry, fileMissing, rootDisplayName)) {
 			updatedThisRun.add(rootItem.item.projectId());
 		}
 	}
@@ -362,7 +428,7 @@ public final class AutoUpgradeEngine {
 	private record PendingItem(RemoteInstallPlanner.PlannedRemote item, Path staged, String destRel, Path destAbs, boolean isRoot) {
 	}
 
-	private boolean installOne(AutoUpgradeConfig config, StateData state, OperationReport report, PendingItem pendingItem, TrackedEntry rootEntry, boolean fileMissing) {
+	private boolean installOne(AutoUpgradeConfig config, StateData state, OperationReport report, PendingItem pendingItem, TrackedEntry rootEntry, boolean fileMissing, String rootDisplayName) {
 		RemoteInstallPlanner.PlannedRemote item = pendingItem.item;
 		String modVersion = null;
 		if (item.kind() == BundleKind.MOD) {
@@ -400,28 +466,69 @@ public final class AutoUpgradeEngine {
 		tracked.kind = item.kind().manifestName();
 		tracked.path = pendingItem.destRel;
 		tracked.filename = PathSafety.basename(pendingItem.destRel);
-		tracked.name = rootEntry != null && rootEntry.name != null && !rootEntry.name.isBlank() ? rootEntry.name : item.displayName();
+		tracked.name = pendingItem.isRoot && rootEntry != null && rootEntry.name != null && !rootEntry.name.isBlank() ? rootEntry.name : item.displayName();
 		tracked.versionType = item.version().versionType;
 		if (tracked.sourceBundle == null) {
 			tracked.sourceBundle = rootEntry != null ? rootEntry.sourceBundle : null;
+		}
+		tracked.source = item.source().jsonName();
+		if (item.source() == EntrySource.GITHUB) {
+			tracked.repo = item.version().repo;
+			if (item.version().id != null) {
+				String[] parts = item.version().id.split("-");
+				if (parts.length >= 3) {
+					tracked.releaseId = parts[1];
+					tracked.assetId = parts[2];
+				}
+			}
+		} else if (item.source() == EntrySource.CURSEFORGE) {
+			if (item.projectId().startsWith(RemoteSources.PROJECT_CURSEFORGE_PREFIX)) {
+				tracked.modId = item.projectId().substring(RemoteSources.PROJECT_CURSEFORGE_PREFIX.length());
+			}
+			if (item.version().id != null && item.version().id.startsWith(RemoteSources.VERSION_CURSEFORGE_PREFIX)) {
+				tracked.fileId = item.version().id.substring(RemoteSources.VERSION_CURSEFORGE_PREFIX.length());
+			}
 		}
 		upsertTracked(state, tracked);
 		ReportItem reportItem = ReportItem.update(item.displayName(), pendingItem.destRel, oldVersion, item.versionNumber(), reasonKey, item.kind().manifestName()).withVersion(item.versionNumber());
 		reportItem.oldModVersion = oldModVersion;
 		reportItem.modVersion = modVersion;
 		report.updated.add(reportItem);
+		if (!pendingItem.isRoot && existing == null) {
+			String requester = requesterName(state, rootEntry, item, rootDisplayName);
+			report.newDependencies.add(ReportItem.update(item.displayName(), pendingItem.destRel, null, item.versionNumber(), "remote.reason.new_dependency", requester).withVersion(item.versionNumber()));
+		}
 		PendingRestartItem restart = new PendingRestartItem(item.displayName(), pendingItem.destRel, item.versionNumber(), item.kind().manifestName(), "restart.reason.content_installed");
 		mergePending(state, restart);
 		report.restartRequired.add(ReportItem.update(item.displayName(), pendingItem.destRel, null, item.versionNumber(), "restart.reason.content_installed", null).withVersion(item.versionNumber()));
 		return true;
 	}
 
+	private static String requesterName(StateData state, TrackedEntry rootEntry, RemoteInstallPlanner.PlannedRemote item, String rootDisplayName) {
+		String requesterId = item.requestedBy();
+		if (requesterId == null || requesterId.isBlank()) {
+			return "?";
+		}
+		if (rootEntry != null && requesterId.equals(rootEntry.projectId)) {
+			return rootDisplayName != null && !rootDisplayName.isBlank() ? rootDisplayName : displayName(rootEntry);
+		}
+		TrackedEntry tracked = findTracked(state, requesterId);
+		if (tracked != null) {
+			return displayName(tracked);
+		}
+		return requesterId;
+	}
+
 	private static void deleteStaged(List<PendingItem> items) {
 		for (PendingItem item : items) {
-			try {
-				Files.deleteIfExists(item.staged);
-			} catch (IOException ignored) {
-			}
+			deleteStagedFile(item.staged);
+		}
+	}
+
+	private static void deleteStagedFile(Path staged) {
+		try {
+			Files.deleteIfExists(staged);
+		} catch (IOException ignored) {
 		}
 	}
 
@@ -467,21 +574,7 @@ public final class AutoUpgradeEngine {
 	}
 
 	private void verifyDownloaded(Path staged, ModrinthModels.VersionFile file) throws AutoUpgradeException {
-		HashUtils.Hashes actual;
-		try {
-			actual = HashUtils.hash(staged);
-		} catch (IOException e) {
-			throw new AutoUpgradeException("remote.reason.download_failed", file.filename);
-		}
-		if (file.size != null && file.size > 0 && actual.size() != file.size) {
-			throw new AutoUpgradeException("remote.reason.size_mismatch", file.filename);
-		}
-		if (!HashUtils.verifyHex(file.hashes.sha512, actual.sha512())) {
-			throw new AutoUpgradeException("remote.reason.hash_mismatch", file.filename + " SHA-512");
-		}
-		if (file.hashes.sha1 != null && !file.hashes.sha1.isBlank() && !HashUtils.verifyHex(file.hashes.sha1, actual.sha1())) {
-			throw new AutoUpgradeException("remote.reason.hash_mismatch", file.filename + " SHA-1");
-		}
+		RemoteFileVerifier.verify(staged, file);
 	}
 
 	private void saveState(StateData state) {
