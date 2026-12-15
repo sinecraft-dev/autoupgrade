@@ -263,6 +263,13 @@ Every local jar that fails any check (incompatible version, missing/corrupt/ambi
 
 All three constraints (`minecraft`, `fabricloader`, `java`) are mandatory; a local mod that omits any constraint is saved as `.disabled` and reported.
 
+For NeoForge and Forge jars, the same safety path applies to `META-INF/neoforge.mods.toml` / `META-INF/mods.toml` metadata:
+
+- `modLoader`, `loaderVersion`, `minecraft`, `neoforge` / `forge` version ranges and required dependencies are parsed and checked against the current Minecraft, loader and Java versions.
+- Version ranges are era-guarded: when the target Minecraft major is 26, open-ended legacy ranges such as `[1.21.1,)` do not match 26.4; a bounded range matches only when its lower bound belongs to the same era. Exact versions still compare exactly.
+- NeoForge 1.20.1 accepts legacy `META-INF/mods.toml` files whose loader dependency uses `modId="forge"`; NeoForge 26.4 reads `META-INF/neoforge.mods.toml` and treats a Forge-style `mods.toml` as another loader's metadata.
+- `${version}` and `${file.jarVersion}` placeholders in TOML metadata are resolved from the jar manifest. When a jar carries both Fabric and TOML metadata, a resolved TOML version is preferred over an unresolved Fabric placeholder for reporting.
+
 ### Local blobs: resource packs
 
 For local resource pack ZIPs (and raw directory packs):
@@ -412,6 +419,8 @@ The core engine was exercised against the live Modrinth API and CDN with real re
 - **Result checks**: installed files matched live Modrinth SHA-512 metadata; old 1.21.1 filenames stayed out of the 26.4 instance; `options.txt` kept only compatible enabled file packs; target configs, save files and `options.txt` were backed up; five projects were tracked in `state.json`; seven restart-required paths were recorded and acknowledged on next start; the follow-up 26.4 check reported all five migrated projects up to date.
 - **26.4 in-version update**: Fabric API `0.169.3+26.4` → `0.169.4+26.4` was downloaded, hash-verified, backed up, atomically replaced on the tracked path, and acknowledged by a second check as up to date.
 - **Client launch smoke test**: Minecraft 26.4 started with only AutoUpgrade installed, and the settings, data bundle and report screens rendered in both `zh_cn` and `en_us`.
+- **Multi-loader, multi-version migration**: a real 1.21.11 Fabric mod set (10 installed mods, including a real 1.21.1 NeoForge FTB Ultimine jar) was exported with live Modrinth hash lookup and imported into six target contexts with zero failed entries: 1.20.1 Fabric (11 updated, 2 no compatible version, 1 local incompatible), 1.20.1 NeoForge (9 no compatible version, 1 local incompatible), 1.20.1 Forge (5 updated, 7 no compatible version, 1 local incompatible), 26.4 Fabric (8 updated, 3 no compatible version, 1 local incompatible), 26.4 NeoForge (5 updated, 5 no compatible version, 1 local incompatible) and 26.4 Forge (9 no compatible version, 1 local incompatible). Remote releases were selected for each target's Minecraft version and loader; the real 1.21.1 NeoForge FTB Ultimine jar was rejected as `local.reason.mc_constraint` and saved as `.disabled` in 26.4 NeoForge and as a loader mismatch on Fabric/Forge targets.
+- **Multi-loader launch check**: the NeoForge 26.4 development client started with only AutoUpgrade installed, loaded the mod and recorded the startup update check in `autoupgrade/state.json` with `config/autoupgrade.json` in place.
 
 ## License
 

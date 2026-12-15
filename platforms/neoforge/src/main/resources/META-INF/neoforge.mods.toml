@@ -7,7 +7,7 @@ modId="autoupgrade"
 version="1.0.0"
 displayName="AutoUpgrade"
 authors="sinecraft-dev"
-logoFile="assets/autoupgrade/icon.png"
+iconFile="assets/autoupgrade/icon.png"
 description='''
 Automatic instance bundle export/import and modpack updates for Minecraft 26.4 on NeoForge.
 '''

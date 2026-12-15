@@ -103,19 +103,29 @@ public final class ModCompatibility {
 	}
 
 	private static Result inspectTomlJar(ZipFile zip, GameContext context, String loader) throws IOException {
-		String entryName = AutoUpgradeConstants.LOADER_NEOFORGE.equals(loader)
-			? "META-INF/neoforge.mods.toml"
-			: "META-INF/mods.toml";
-		ZipEntry entry = zip.getEntry(entryName);
+		String entryName = null;
+		ZipEntry entry = null;
+		if (AutoUpgradeConstants.LOADER_NEOFORGE.equals(loader)) {
+			entryName = "META-INF/neoforge.mods.toml";
+			entry = zip.getEntry(entryName);
+			if (entry == null && context != null && "1.20.1".equals(context.minecraftVersion())) {
+				entryName = "META-INF/mods.toml";
+				entry = zip.getEntry(entryName);
+			}
+		} else {
+			entryName = "META-INF/mods.toml";
+			entry = zip.getEntry(entryName);
+		}
 		if (entry == null) {
 			if (zip.getEntry("fabric.mod.json") != null || zip.getEntry("quilt.mod.json") != null) {
 				return Result.incompatible(null, null, "local.reason.wrong_loader", "Fabric or Quilt metadata is present; current loader is " + loader);
 			}
-			String otherEntry = AutoUpgradeConstants.LOADER_NEOFORGE.equals(loader)
-				? "META-INF/mods.toml"
-				: "META-INF/neoforge.mods.toml";
-			if (zip.getEntry(otherEntry) != null) {
-				return Result.incompatible(null, null, "local.reason.wrong_loader", otherEntry + " is present; current loader is " + loader);
+			if (AutoUpgradeConstants.LOADER_NEOFORGE.equals(loader)) {
+				if (zip.getEntry("META-INF/mods.toml") != null) {
+					return Result.incompatible(null, null, "local.reason.wrong_loader", "META-INF/mods.toml is present; current loader is " + loader + " " + (context == null ? "" : context.minecraftVersion()));
+				}
+			} else if (zip.getEntry("META-INF/neoforge.mods.toml") != null) {
+				return Result.incompatible(null, null, "local.reason.wrong_loader", "META-INF/neoforge.mods.toml is present; current loader is " + loader);
 			}
 			return Result.incompatible(null, null, "local.reason.metadata_missing", entryName + " is not present");
 		}
@@ -144,20 +154,45 @@ public final class ModCompatibility {
 		if (minecraft == null) {
 			return Result.incompatible(id, version, "local.reason.missing_constraint", "dependencies." + id + "[minecraft]");
 		}
-		ConstraintOutcome minecraftOutcome = checkMavenConstraint(minecraft.versionRange(), context.minecraftVersion(), "local.reason.mc_constraint", "minecraft");
+		ConstraintOutcome minecraftOutcome = checkMavenConstraint(minecraft.versionRange(), context.minecraftVersion(), "local.reason.mc_constraint", "minecraft", 26);
 		if (!minecraftOutcome.ok()) {
 			return Result.incompatible(id, version, minecraftOutcome.failureKey(), minecraftOutcome.detail());
 		}
-		String loaderDependencyId = AutoUpgradeConstants.LOADER_NEOFORGE.equals(loader) ? "neoforge" : "forge";
-		ModsToml.Dependency loaderDependency = findDependency(dependencies, loaderDependencyId);
-		if (loaderDependency == null) {
-			return Result.incompatible(id, version, "local.reason.missing_constraint", "dependencies." + id + "[" + loaderDependencyId + "]");
+		List<String> loaderDependencyIds = AutoUpgradeConstants.LOADER_NEOFORGE.equals(loader) ? List.of("neoforge", "forge") : List.of("forge");
+		String loaderDependencyId = null;
+		ModsToml.Dependency loaderDependency = null;
+		for (String candidate : loaderDependencyIds) {
+			ModsToml.Dependency found = findDependency(dependencies, candidate);
+			if (found != null) {
+				loaderDependencyId = candidate;
+				loaderDependency = found;
+				break;
+			}
 		}
-		ConstraintOutcome loaderOutcome = checkMavenConstraint(loaderDependency.versionRange(), context.loaderVersion(), "local.reason.loader_constraint", loaderDependencyId);
+		if (loaderDependency == null) {
+			return Result.incompatible(id, version, "local.reason.missing_constraint", "dependencies." + id + "[" + String.join("|", loaderDependencyIds) + "]");
+		}
+		int loaderEra = "neoforge".equals(loaderDependencyId) ? loaderEraMajor(context.loaderVersion()) : 0;
+		ConstraintOutcome loaderOutcome = checkMavenConstraint(loaderDependency.versionRange(), context.loaderVersion(), "local.reason.loader_constraint", loaderDependencyId, loaderEra);
 		if (!loaderOutcome.ok()) {
 			return Result.incompatible(id, version, loaderOutcome.failureKey(), loaderOutcome.detail());
 		}
 		return Result.compatible(id, version);
+	}
+
+	private static int loaderEraMajor(String loaderVersion) {
+		try {
+			int major = SemanticVersion.parse(loaderVersion).component(0);
+			if (major >= 26) {
+				return 26;
+			}
+			if (major >= 40) {
+				return 40;
+			}
+			return 0;
+		} catch (RuntimeException e) {
+			return 0;
+		}
 	}
 
 	private static ModsToml.Dependency findDependency(List<ModsToml.Dependency> dependencies, String modId) {
@@ -169,13 +204,13 @@ public final class ModCompatibility {
 		return null;
 	}
 
-	private static ConstraintOutcome checkMavenConstraint(String versionRange, String current, String mismatchKey, String label) {
+	private static ConstraintOutcome checkMavenConstraint(String versionRange, String current, String mismatchKey, String label, int eraMajor) {
 		if (versionRange == null || versionRange.isBlank()) {
 			return ConstraintOutcome.failure("local.reason.missing_constraint", "dependencies." + label + ".versionRange");
 		}
 		boolean matches;
 		try {
-			matches = MavenVersionRange.matches(versionRange, current);
+			matches = MavenVersionRange.matchesInEra(versionRange, current, eraMajor);
 		} catch (RuntimeException e) {
 			return ConstraintOutcome.failure("local.reason.invalid_constraint", "dependencies." + label + ": " + brief(e.getMessage()));
 		}
@@ -186,11 +221,14 @@ public final class ModCompatibility {
 	}
 
 	private static String resolveJarVersion(ZipFile zip, String version) {
-		if (version == null || !version.contains("${file.jarVersion}")) {
+		if (version == null || (!version.contains("${file.jarVersion}") && !version.contains("${version}"))) {
 			return version;
 		}
 		String manifestVersion = readManifestVersion(zip);
-		return manifestVersion == null ? version : version.replace("${file.jarVersion}", manifestVersion);
+		if (manifestVersion == null) {
+			return version;
+		}
+		return version.replace("${file.jarVersion}", manifestVersion).replace("${version}", manifestVersion);
 	}
 
 	private static String readManifestVersion(ZipFile zip) {
@@ -240,44 +278,66 @@ public final class ModCompatibility {
 			return Optional.empty();
 		}
 		try (ZipFile zip = new ZipFile(jar.toFile())) {
+			ModMetadata best = null;
 			ZipEntry fabricEntry = zip.getEntry("fabric.mod.json");
 			if (fabricEntry != null) {
-				String json = readEntry(zip, fabricEntry);
-				if (json != null) {
-					JsonElement parsed = JsonParser.parseString(json);
-					if (parsed.isJsonObject()) {
-						JsonObject root = parsed.getAsJsonObject();
-						String id = optionalNonBlank(root, "id");
-						if (id != null) {
-							return Optional.of(new ModMetadata(id, optionalNonBlank(root, "version")));
+				try {
+					String json = readEntry(zip, fabricEntry);
+					if (json != null) {
+						JsonElement parsed = JsonParser.parseString(json);
+						if (parsed.isJsonObject()) {
+							JsonObject root = parsed.getAsJsonObject();
+							String id = optionalNonBlank(root, "id");
+							if (id != null) {
+								best = preferMetadata(best, new ModMetadata(id, optionalNonBlank(root, "version")));
+							}
 						}
 					}
+				} catch (IOException | RuntimeException ignored) {
 				}
 			}
 			ZipEntry quiltEntry = zip.getEntry("quilt.mod.json");
 			if (quiltEntry != null) {
-				String json = readEntry(zip, quiltEntry);
-				if (json != null) {
-					JsonElement parsed = JsonParser.parseString(json);
-					if (parsed.isJsonObject()) {
-						JsonElement loader = parsed.getAsJsonObject().get("quilt_loader");
-						if (loader != null && loader.isJsonObject()) {
-							JsonObject quiltLoader = loader.getAsJsonObject();
-							String id = optionalNonBlank(quiltLoader, "id");
-							if (id != null) {
-								return Optional.of(new ModMetadata(id, optionalNonBlank(quiltLoader, "version")));
+				try {
+					String json = readEntry(zip, quiltEntry);
+					if (json != null) {
+						JsonElement parsed = JsonParser.parseString(json);
+						if (parsed.isJsonObject()) {
+							JsonElement loader = parsed.getAsJsonObject().get("quilt_loader");
+							if (loader != null && loader.isJsonObject()) {
+								JsonObject quiltLoader = loader.getAsJsonObject();
+								String id = optionalNonBlank(quiltLoader, "id");
+								if (id != null) {
+									best = preferMetadata(best, new ModMetadata(id, optionalNonBlank(quiltLoader, "version")));
+								}
 							}
 						}
 					}
+				} catch (IOException | RuntimeException ignored) {
 				}
 			}
 			ModMetadata tomlMetadata = readTomlMetadataLenient(zip);
 			if (tomlMetadata != null) {
-				return Optional.of(tomlMetadata);
+				best = preferMetadata(best, tomlMetadata);
 			}
+			return Optional.ofNullable(best);
 		} catch (IOException | RuntimeException ignored) {
+			return Optional.empty();
 		}
-		return Optional.empty();
+	}
+
+	private static ModMetadata preferMetadata(ModMetadata current, ModMetadata candidate) {
+		if (current == null) {
+			return candidate;
+		}
+		if (isPlaceholderVersion(current.version()) && !isPlaceholderVersion(candidate.version())) {
+			return candidate;
+		}
+		return current;
+	}
+
+	private static boolean isPlaceholderVersion(String version) {
+		return version != null && (version.contains("${version}") || version.contains("${file.jarVersion}"));
 	}
 
 	private static ModMetadata readTomlMetadataLenient(ZipFile zip) {

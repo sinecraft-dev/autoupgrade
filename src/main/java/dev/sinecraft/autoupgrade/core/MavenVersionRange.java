@@ -8,6 +8,14 @@ final class MavenVersionRange {
 	}
 
 	static boolean matches(String spec, String version) {
+		return matches(spec, version, 0);
+	}
+
+	static boolean matchesInEra(String spec, String version, int eraMajor) {
+		return matches(spec, version, eraMajor);
+	}
+
+	private static boolean matches(String spec, String version, int eraMajor) {
 		if (spec == null) {
 			throw new IllegalArgumentException("Version range is missing");
 		}
@@ -15,17 +23,18 @@ final class MavenVersionRange {
 		if (trimmed.isEmpty()) {
 			throw new IllegalArgumentException("Version range is empty");
 		}
-		if (trimmed.equals("*")) {
-			return true;
-		}
 		SemanticVersion target = SemanticVersion.parse(version);
+		boolean newEra = eraMajor > 0 && target.component(0) >= eraMajor;
+		if (trimmed.equals("*")) {
+			return !newEra;
+		}
 		List<String> alternatives = splitAlternatives(trimmed);
 		for (String alternative : alternatives) {
 			String range = alternative.trim();
 			if (range.isEmpty()) {
 				throw new IllegalArgumentException("Empty alternative in version range: " + spec);
 			}
-			if (rangeMatches(range, target)) {
+			if (rangeMatches(range, target, newEra ? eraMajor : 0)) {
 				return true;
 			}
 		}
@@ -71,7 +80,7 @@ final class MavenVersionRange {
 		return -1;
 	}
 
-	private static boolean rangeMatches(String range, SemanticVersion target) {
+	private static boolean rangeMatches(String range, SemanticVersion target, int eraMajor) {
 		char first = range.charAt(0);
 		if (first != '[' && first != '(') {
 			return target.compareTo(SemanticVersion.parse(range)) == 0;
@@ -104,6 +113,14 @@ final class MavenVersionRange {
 		}
 		if (lower.isEmpty() && upper.isEmpty()) {
 			throw new IllegalArgumentException("Invalid version range: " + range);
+		}
+		if (eraMajor > 0) {
+			if (lower.isEmpty()) {
+				return false;
+			}
+			if (SemanticVersion.parse(lower).component(0) < eraMajor) {
+				return false;
+			}
 		}
 		if (!lower.isEmpty()) {
 			int compared = target.compareTo(SemanticVersion.parse(lower));
