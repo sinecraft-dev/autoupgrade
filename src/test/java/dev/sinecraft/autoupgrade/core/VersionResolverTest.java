@@ -69,6 +69,28 @@ class VersionResolverTest {
 	}
 
 	@Test
+	void filtersModsByCurrentLoader() {
+		AutoUpgradeConfig release = config(UpdateChannel.RELEASE);
+		Path base = Path.of("build", "test-tmp", "resolver-multiloader");
+		GameContext neo = GameContext.forCurrentInstance(base.resolve("neo"), "neoforge", "26.4.0.31-beta");
+		GameContext forge = GameContext.forCurrentInstance(base.resolve("forge"), "forge", "67.0.2");
+		ModrinthModels.VersionInfo fabricVersion = version("v-fabric", "1.0", "release", "2026-01-01T00:00:00Z", List.of("fabric"), List.of("26.4"));
+		ModrinthModels.VersionInfo neoVersion = version("v-neo", "1.0", "release", "2026-01-01T00:00:00Z", List.of("neoforge"), List.of("26.4"));
+		ModrinthModels.VersionInfo forgeVersion = version("v-forge", "1.0", "release", "2026-01-01T00:00:00Z", List.of("forge"), List.of("26.4"));
+		assertTrue(VersionResolver.isCompatible(neoVersion, BundleKind.MOD, neo, release));
+		assertFalse(VersionResolver.isCompatible(forgeVersion, BundleKind.MOD, neo, release));
+		assertFalse(VersionResolver.isCompatible(fabricVersion, BundleKind.MOD, neo, release));
+		assertTrue(VersionResolver.isCompatible(forgeVersion, BundleKind.MOD, forge, release));
+		assertFalse(VersionResolver.isCompatible(neoVersion, BundleKind.MOD, forge, release));
+		assertFalse(VersionResolver.isCompatible(fabricVersion, BundleKind.MOD, forge, release));
+		ModrinthModels.VersionInfo pack = version("v-pack", "1.0", "release", "2026-01-01T00:00:00Z", List.of("minecraft", "fabric"), List.of("26.4"));
+		assertTrue(VersionResolver.isCompatible(pack, BundleKind.RESOURCEPACK, neo, release));
+		assertTrue(VersionResolver.isCompatible(pack, BundleKind.RESOURCEPACK, forge, release));
+		assertFalse(VersionResolver.isCompatible(pack, BundleKind.MOD, neo, release));
+		assertFalse(VersionResolver.isCompatible(pack, BundleKind.MOD, forge, release));
+	}
+
+	@Test
 	void selectsNewestCompatibleVersionByDateThenVersion() {
 		ModrinthModels.VersionInfo a = version("a", "2.0", "release", "2026-01-02T00:00:00Z", List.of("fabric"), List.of("26.4"));
 		ModrinthModels.VersionInfo b = version("b", "1.9", "release", "2026-01-03T00:00:00Z", List.of("fabric"), List.of("26.4"));

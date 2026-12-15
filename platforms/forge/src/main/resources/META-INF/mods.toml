@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[67,)"
+license="MIT"
+issueTrackerURL="https://github.com/sinecraft-dev/autoupgrade/issues"
+
+[[mods]]
+modId="autoupgrade"
+version="1.0.0"
+displayName="AutoUpgrade"
+authors="sinecraft-dev"
+logoFile="assets/autoupgrade/icon.png"
+description='''Automatic instance bundle export/import and modpack updates for Minecraft 26.4 on Forge.'''
+
+[[dependencies.autoupgrade]]
+    modId="forge"
+    mandatory=true
+    versionRange="[67,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.autoupgrade]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[26.4,27.1,)"
+    ordering="NONE"
+    side="BOTH"

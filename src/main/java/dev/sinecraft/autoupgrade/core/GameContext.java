@@ -1,9 +1,11 @@
 package dev.sinecraft.autoupgrade.core;
 
 import java.nio.file.Path;
+import java.util.Locale;
 
 public record GameContext(
 	Path gameDir,
+	String loaderName,
 	String minecraftVersion,
 	String loaderVersion,
 	String javaVersion,
@@ -14,19 +16,44 @@ public record GameContext(
 ) {
 	public GameContext {
 		gameDir = gameDir.toAbsolutePath().normalize();
+		loaderName = normalizeLoaderName(loaderName);
+	}
+
+	public static String normalizeLoaderName(String loaderName) {
+		if (loaderName == null || loaderName.isBlank()) {
+			return AutoUpgradeConstants.LOADER;
+		}
+		return loaderName.trim().toLowerCase(Locale.ROOT);
 	}
 
 	public static GameContext forCurrentInstance(Path gameDir) {
+		return forCurrentInstance(gameDir, AutoUpgradeConstants.LOADER, AutoUpgradeConstants.LOADER_VERSION);
+	}
+
+	public static GameContext forCurrentInstance(Path gameDir, String loaderName, String loaderVersion) {
 		return new GameContext(
 			gameDir,
-			AutoUpgradeConstants.MC_VERSION,
-			AutoUpgradeConstants.LOADER_VERSION,
-			AutoUpgradeConstants.TARGET_JAVA_VERSION,
-			AutoUpgradeConstants.RESOURCE_PACK_FORMAT_MAJOR,
-			AutoUpgradeConstants.RESOURCE_PACK_FORMAT_MINOR,
-			AutoUpgradeConstants.MOD_VERSION,
+			normalizeLoaderName(loaderName),
+			PlatformInfo.minecraftVersion(),
+			loaderVersion,
+			PlatformInfo.javaVersion(),
+			PlatformInfo.resourcePackFormatMajor(),
+			PlatformInfo.resourcePackFormatMinor(),
+			PlatformInfo.modVersion(),
 			AutoUpgradeConstants.USER_AGENT
 		);
+	}
+
+	public boolean isFabric() {
+		return AutoUpgradeConstants.LOADER_FABRIC.equals(loaderName);
+	}
+
+	public boolean isNeoForge() {
+		return AutoUpgradeConstants.LOADER_NEOFORGE.equals(loaderName);
+	}
+
+	public boolean isForge() {
+		return AutoUpgradeConstants.LOADER_FORGE.equals(loaderName);
 	}
 
 	public Path autoupgradeDir() {

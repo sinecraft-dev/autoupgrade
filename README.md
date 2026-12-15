@@ -1,6 +1,6 @@
 # AutoUpgrade
 
-AutoUpgrade is a self-contained Fabric client mod for **Minecraft 26.4** (Fabric Loader 0.20.1, Java 25). It packages a whole instance into one portable `.zip` data bundle, restores it into a fresh Minecraft version, resolves Modrinth projects for the new version, validates local fallback files before enabling anything, and keeps tracked projects updated in the background.
+AutoUpgrade is a self-contained client mod for **Minecraft 26.4 (Fabric, NeoForge, Forge)** and **Minecraft 1.20.1 (Fabric, NeoForge, Forge)**, with additional Fabric builds for 1.20.4, 1.20.6 and 1.21.1. It packages a whole instance into one portable `.zip` data bundle, restores it into a fresh Minecraft version, resolves Modrinth projects for the new version and current mod loader, validates local fallback files before enabling anything, and keeps tracked projects updated in the background.
 
 - **Self-contained runtime**: runs on Fabric Loader alone using Minecraft's bundled Gson and vanilla `Screen` widgets. Fabric API, ModMenu, Cloth Config, and Architectury are optional companions and can be absent.
 - **In-game UI**: a vanilla settings screen plus data-bundle manager and paginated report screen, fully localized in `en_us` and `zh_cn`.
@@ -13,15 +13,31 @@ AutoUpgrade is a self-contained Fabric client mod for **Minecraft 26.4** (Fabric
 
 | Component | Version |
 | --- | --- |
-| Minecraft | 26.4 (client only) |
-| Fabric Loader | 0.20.1 or newer |
-| Java | 25 |
-| Build toolchain | Gradle 9.8.2 wrapper, Fabric Loom 1.19.7 |
+| Minecraft | 26.4, 1.20.1, and Fabric builds for 1.20.4 / 1.20.6 / 1.21.1 (client only) |
+| Mod loaders | Fabric Loader 0.20.1 (26.4) / 0.15.11 (1.20.1, 1.20.4) / 0.16.14 (1.20.6, 1.21.1); NeoForge 26.4.0.31-beta / 47.1.106; Forge 26.4-67.0.2 / 1.20.1-47.4.16 |
+| Java | 25 (26.4), 21 (1.20.6, 1.21.1), 17 (1.20.1, 1.20.4) |
+| Build toolchain | Gradle wrappers (9.8.2 Fabric, 9.2.1 NeoForge, 9.7.1 Forge) |
 
 1. Build the jar (see [Building](#building)) or download a release.
-2. Put `autoupgrade-1.0.0.jar` into the instance's `mods/` directory.
+2. Put the matching jar into the instance's `mods/` directory. Use one loader build per instance: `autoupgrade-1.0.0.jar` (26.4 Fabric), `autoupgrade-neoforge-1.0.0.jar` (26.4 NeoForge), `autoupgrade-forge-1.0.0.jar` (26.4 Forge), or the corresponding `autoupgrade-<mc>-<loader>-1.0.0.jar`.
 3. Launch the game with only AutoUpgrade installed; Fabric API and ModMenu are optional companions.
 4. Open **Options → Controls → Key Binds**, find the **AutoUpgrade** category, and bind the shortcuts you want (they start unbound by default).
+
+### Multi-loader and multi-version builds
+
+- **Shared core**: loader-independent logic (bundle export/import, manifest validation, hashing, Modrinth HTTP client, version selection, dependency planning, state and reports) lives in `src/main/java/dev/sinecraft/autoupgrade/core`.
+- **Platform modules**: `platforms/neoforge` (NeoForge 26.4, ModDevGradle) and `platforms/forge` (Forge 26.4, lightweight Gradle build against official Forge/Minecraft jars) reuse the shared core and UI, with platform entry points in their own source sets. Both register the three key mappings, run the client tick, and expose the settings screen through the loader's config-screen extension or key binding.
+- **Version projects**: `versions/<mc>-<loader>` projects reuse `src/client-legacy` (1.20-line UI and runtime, 1.20.1 `LegacyHooks`) or the 26.4 client sources, and carry a per-version `autoupgrade-platform.properties` (`minecraft.version`, `resourcePackFormat.major`, `java.version`) read by `PlatformInfo` at runtime. Modrinth filtering uses the current Minecraft version and current loader (`fabric`, `neoforge`, `forge`); local mod validation reads `fabric.mod.json` / `quilt.mod.json` on Fabric and `META-INF/mods.toml` / `META-INF/neoforge.mods.toml` (with Maven-style version ranges) on NeoForge/Forge.
+
+Built combinations:
+
+| Minecraft | Fabric | NeoForge | Forge |
+| --- | --- | --- | --- |
+| 26.4 | `autoupgrade-1.0.0.jar` | `autoupgrade-neoforge-1.0.0.jar` | `autoupgrade-forge-1.0.0.jar` |
+| 1.21.1 | `autoupgrade-1.21.1-fabric-1.0.0.jar` | | |
+| 1.20.6 | `autoupgrade-1.20.6-fabric-1.0.0.jar` | | |
+| 1.20.4 | `autoupgrade-1.20.4-fabric-1.0.0.jar` | | |
+| 1.20.1 | `autoupgrade-1.20.1-fabric-1.0.0.jar` | `autoupgrade-1.20.1-neoforge-1.0.0.jar` | `autoupgrade-1.20.1-forge-1.0.0.jar` |
 
 The settings screen opens from its key binding, and every feature is reachable from that screen. AutoUpgrade runs standalone.
 
@@ -321,7 +337,8 @@ When process information or launching is unavailable, AutoUpgrade displays a cle
 
 ## Supported Scope
 
-- **Minecraft 26.4 + Fabric Loader 0.20.1 + Java 25**, client side.
+- **Minecraft 26.4** (Fabric Loader 0.20.1, NeoForge 26.4.0.31-beta, Forge 67.0.2, Java 25), **Minecraft 1.20.1** (Fabric Loader 0.15.11, NeoForge 47.1.106, Forge 47.4.16, Java 17), and **Fabric builds for 1.20.4, 1.20.6 and 1.21.1**, client side.
+- Modrinth version and dependency selection uses the current Minecraft version and current loader (`fabric`, `neoforge`, `forge`); local mod metadata is parsed from `fabric.mod.json` / `quilt.mod.json` on Fabric and from `mods.toml` / `neoforge.mods.toml` Maven version ranges on NeoForge and Forge.
 - **Modrinth** is the remote catalog for source recognition, dependency resolution, version filtering, downloads, and update checks.
 - Local fallback files (blobs) are restored and validated for the current version. Local mods require `minecraft`, `fabricloader`, and `java` constraints so AutoUpgrade can verify compatibility before enabling them.
 - Local shader packs are restored for manual selection, and local resource packs are enabled only after `pack.mcmeta` matches the current format.
@@ -346,10 +363,29 @@ Requirements: JDK 25 (`JAVA_HOME` pointing to it) and network access for the fir
 
 Artifacts:
 
-- `build/libs/autoupgrade-1.0.0.jar` — mod jar to install in `mods/`;
-- `build/libs/autoupgrade-1.0.0-sources.jar` — sources jar.
+- `build/libs/autoupgrade-1.0.0.jar` — 26.4 Fabric mod jar to install in `mods/`;
+- `build/libs/autoupgrade-1.0.0-sources.jar` — sources jar;
+- `platforms/neoforge/build/libs/autoupgrade-neoforge-1.0.0.jar` — 26.4 NeoForge mod jar;
+- `platforms/forge/build/libs/autoupgrade-forge-1.0.0.jar` — 26.4 Forge mod jar;
+- `versions/<mc>-<loader>/build/libs/autoupgrade-<mc>-<loader>-1.0.0.jar` — version-specific Fabric/NeoForge/Forge jars.
 
-The jar must contain `fabric.mod.json`, `autoupgrade.client.mixins.json`, `assets/autoupgrade/lang/en_us.json`, `assets/autoupgrade/lang/zh_cn.json`, `assets/autoupgrade/icon.png`, and the compiled classes. Build outputs, jars, and Gradle directories are ignored by Git.
+The Fabric 26.4 jar contains `fabric.mod.json`, `autoupgrade.client.mixins.json`, `assets/autoupgrade/lang/en_us.json`, `assets/autoupgrade/lang/zh_cn.json`, `assets/autoupgrade/icon.png`, and the compiled classes. NeoForge/Forge jars contain `META-INF/neoforge.mods.toml` or `META-INF/mods.toml` plus the same assets and classes. Build outputs, jars, and Gradle directories are ignored by Git.
+
+Platform and version builds:
+
+```powershell
+# 26.4 NeoForge (ModDevGradle)
+cd platforms\neoforge; .\gradlew.bat build --console=plain
+# 26.4 Forge (uses cached NeoForge-patched or Mojang 26.4 client jar; downloads if absent)
+cd platforms\forge; .\gradlew.bat build --console=plain
+# 1.20.1 / 1.20.4 / 1.20.6 / 1.21.1 Fabric, NeoForge and Forge
+cd versions\1.20.1-fabric; .\gradlew.bat build --offline --console=plain
+cd versions\1.20.1-neoforge; .\gradlew.bat build --console=plain
+cd versions\1.20.1-forge; .\gradlew.bat build --console=plain
+cd versions\1.20.4-fabric; .\gradlew.bat build --console=plain
+cd versions\1.20.6-fabric; .\gradlew.bat build --offline --console=plain
+cd versions\1.21.1-fabric; .\gradlew.bat build --offline --console=plain
+```
 
 ### Tests
 

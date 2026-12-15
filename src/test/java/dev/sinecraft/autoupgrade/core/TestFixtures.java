@@ -88,6 +88,76 @@ public final class TestFixtures {
 		return Files.readAllBytes(path);
 	}
 
+	public static String neoForgeMetadata(String id, String version, String minecraftRange, String neoRange, boolean includeNeoDependency) {
+		StringBuilder toml = new StringBuilder();
+		toml.append("modLoader=\"javafml\"\n");
+		toml.append("loaderVersion=\"[4,)\"\n");
+		toml.append("license=\"MIT\"\n\n");
+		toml.append("[[mods]] # mandatory\n");
+		toml.append("modId=\"").append(id).append("\"\n");
+		toml.append("version=\"").append(version).append("\"\n");
+		toml.append("displayName=\"Test NeoForge Mod\"\n");
+		toml.append("description='''\n");
+		toml.append("Multi-line description with = and # characters.\n");
+		toml.append("'''\n\n");
+		if (includeNeoDependency) {
+			toml.append("[[dependencies.").append(id).append("]]\n");
+			toml.append("    modId=\"neoforge\"\n");
+			toml.append("    type=\"required\"\n");
+			toml.append("    versionRange=\"").append(neoRange).append("\"\n");
+			toml.append("    ordering=\"NONE\"\n");
+			toml.append("    side=\"BOTH\"\n\n");
+		}
+		toml.append("[[dependencies.").append(id).append("]]\n");
+		toml.append("    modId=\"minecraft\"\n");
+		toml.append("    type=\"required\"\n");
+		toml.append("    versionRange=\"").append(minecraftRange).append("\"\n");
+		toml.append("    ordering=\"NONE\"\n");
+		toml.append("    side=\"BOTH\"\n");
+		return toml.toString();
+	}
+
+	public static byte[] createNeoForgeModJar(Path path, String id, String version, String minecraftRange, String neoRange) throws IOException {
+		return createTomlModJar(path, "META-INF/neoforge.mods.toml", neoForgeMetadata(id, version, minecraftRange, neoRange, true), id, version);
+	}
+
+	public static String forgeMetadata(String id, String version, String minecraftRange, String forgeRange, boolean forgeMandatory) {
+		StringBuilder toml = new StringBuilder();
+		toml.append("modLoader=\"javafml\"\n");
+		toml.append("loaderVersion=\"[67,)\"\n");
+		toml.append("license=\"MIT\"\n\n");
+		toml.append("[[mods]]\n");
+		toml.append("modId=\"").append(id).append("\"\n");
+		toml.append("version=\"").append(version).append("\"\n");
+		toml.append("displayName=\"Test Forge Mod\"\n");
+		toml.append("description='''Forge test mod.'''\n\n");
+		toml.append("[[dependencies.").append(id).append("]]\n");
+		toml.append("    modId=\"forge\"\n");
+		toml.append("    mandatory=").append(forgeMandatory).append("\n");
+		toml.append("    versionRange=\"").append(forgeRange).append("\"\n");
+		toml.append("    ordering=\"NONE\"\n");
+		toml.append("    side=\"BOTH\"\n\n");
+		toml.append("[[dependencies.").append(id).append("]]\n");
+		toml.append("    modId=\"minecraft\"\n");
+		toml.append("    mandatory=true\n");
+		toml.append("    versionRange=\"").append(minecraftRange).append("\"\n");
+		toml.append("    ordering=\"NONE\"\n");
+		toml.append("    side=\"BOTH\"\n");
+		return toml.toString();
+	}
+
+	public static byte[] createForgeModJar(Path path, String id, String version, String minecraftRange, String forgeRange) throws IOException {
+		return createTomlModJar(path, "META-INF/mods.toml", forgeMetadata(id, version, minecraftRange, forgeRange, true), id, version);
+	}
+
+	private static byte[] createTomlModJar(Path path, String metadataEntry, String metadata, String id, String version) throws IOException {
+		Map<String, byte[]> entries = new LinkedHashMap<>();
+		entries.put(metadataEntry, metadata.getBytes(StandardCharsets.UTF_8));
+		entries.put("assets/" + id + "/marker.txt", ("marker-" + id + "-" + version).getBytes(StandardCharsets.UTF_8));
+		writeZip(path, entries);
+		return Files.readAllBytes(path);
+	}
+
 	public static byte[] createResourcePackZip(Path path, String packJson) throws IOException {
 		Map<String, byte[]> entries = new LinkedHashMap<>();
 		entries.put("pack.mcmeta", ("{\"pack\": " + packJson + "}").getBytes(StandardCharsets.UTF_8));

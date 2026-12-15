@@ -154,7 +154,7 @@ public final class BundleExporter {
 			manifest.createdAt = started.toString();
 			manifest.source = new BundleManifest.SourceInfo();
 			manifest.source.minecraft = context.minecraftVersion();
-			manifest.source.loader = AutoUpgradeConstants.LOADER;
+			manifest.source.loader = context.loaderName();
 			manifest.source.loaderVersion = context.loaderVersion();
 			manifest.source.java = context.javaVersion();
 			manifest.source.modVersion = context.modVersion();

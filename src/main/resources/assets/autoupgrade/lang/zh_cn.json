@@ -105,7 +105,7 @@
   "autoupgrade.bundle.error.not_found": "该路径下没有找到文件。",
   "autoupgrade.bundle.error.not_zip": "所选文件不是 .zip 数据包。",
   "autoupgrade.bundle.confirm_title": "确认导入数据包？",
-  "autoupgrade.bundle.confirm_message": "确认导入 %s？\n\n• 当前实例已有的存档、配置和 options.txt 将被覆盖（开启备份时会先备份被替换的文件）。\n• 原版会升级旧世界；缺失模组对应的方块和物品等内容可能丢失。\n• 远程 Modrinth 条目只按 Minecraft 26.4 + Fabric 解析；无适配版本的条目会跳过，不安装旧版本。\n• 本地模组必须通过 fabric.mod.json / quilt.mod.json 校验（Minecraft 26.4、Fabric Loader 0.20.1、Java 25）；不适配、元数据损坏或与远程模组冲突的本地 jar 会保存为 .disabled，不会启用。\n• 本地资源包仅在 pack.mcmeta 适配当前格式 104.0 时才会保留启用；本地光影包无法验证兼容性，不会自动启用，请在导入后手动确认并选择。\n• 导入并安装文件后，请重启 Minecraft 使其生效。",
+  "autoupgrade.bundle.confirm_message": "确认导入 %s？\n\n• 当前实例已有的存档、配置和 options.txt 将被覆盖（开启备份时会先备份被替换的文件）。\n• 原版会升级旧世界；缺失模组对应的方块和物品等内容可能丢失。\n• 远程 Modrinth 条目按当前 Minecraft 版本与模组加载器解析；无适配版本的条目会跳过，不安装旧版本。\n• 本地模组必须通过当前加载器与 Minecraft 版本的元数据校验（Fabric：fabric.mod.json / quilt.mod.json，含加载器与 Java 约束；NeoForge / Forge：META-INF/mods.toml 或 META-INF/neoforge.mods.toml）；不适配、元数据损坏或与远程模组冲突的本地 jar 会保存为 .disabled，不会启用。\n• 本地资源包仅在 pack.mcmeta 适配当前格式 %2$s 时才会保留启用；本地光影包无法验证兼容性，不会自动启用，请在导入后手动确认并选择。\n• 导入并安装文件后，请重启 Minecraft 使其生效。",
 
   "autoupgrade.restart.title": "重启 Minecraft？",
   "autoupgrade.restart.confirm_message": "将先保存当前世界并返回标题界面，然后使用相同的启动命令和工作目录重新启动 Minecraft，最后正常关闭当前进程。\n\n待重启生效的条目：%s\n\n如果自动拉起新进程失败，会明确提示你手动重启。不会记录或输出任何 token、凭据或启动参数。",
@@ -141,7 +141,8 @@
   "local.reason.missing_constraint": "缺少必需的兼容性约束（%s）",
   "local.reason.invalid_constraint": "版本约束无效（%s）",
   "local.reason.mc_constraint": "Minecraft 版本不适配（%s）",
-  "local.reason.loader_constraint": "Fabric Loader 版本不适配（%s）",
+  "local.reason.loader_constraint": "模组加载器版本不适配（%s）",
+  "local.reason.wrong_loader": "模组加载器不兼容（%s）",
   "local.reason.java_constraint": "Java 版本不适配（%s）",
   "local.reason.conflict_remote": "与已从远程更新的模组 ID 或目标路径冲突（%s）",
   "local.reason.conflict_local": "与另一个本地模组的 ID 冲突（%s）",
@@ -204,3 +205,4 @@
   "restart.reason.local_mod_installed": "需重启生效：本地模组已启用",
   "restart.reason.options_restored": "需重启生效：options.txt 的资源包启用列表已恢复"
 }
+

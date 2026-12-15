@@ -1,0 +1,34 @@
+{
+	"schemaVersion": 1,
+	"id": "autoupgrade",
+	"version": "${version}",
+	"name": "AutoUpgrade",
+	"description": "Pack your instance, migrate worlds and configs, and keep Modrinth projects updated across Minecraft versions.",
+	"authors": [
+		"sinecraft-dev"
+	],
+	"contact": {
+		"homepage": "https://github.com/sinecraft-dev/autoupgrade",
+		"sources": "https://github.com/sinecraft-dev/autoupgrade",
+		"issues": "https://github.com/sinecraft-dev/autoupgrade/issues"
+	},
+	"license": "MIT",
+	"icon": "assets/autoupgrade/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"dev.sinecraft.autoupgrade.client.AutoUpgradeClient"
+		]
+	},
+	"mixins": [
+		{
+			"config": "autoupgrade.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.16.14",
+		"minecraft": "~1.21.1",
+		"java": ">=17"
+	}
+}

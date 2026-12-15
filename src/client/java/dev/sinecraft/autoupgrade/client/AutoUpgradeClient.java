@@ -1,6 +1,7 @@
 package dev.sinecraft.autoupgrade.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.sinecraft.autoupgrade.core.AutoUpgradeConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -17,7 +18,7 @@ public final class AutoUpgradeClient implements ClientModInitializer {
 	}
 
 	public static void onClientTick(Minecraft minecraft) {
-		ClientRuntime.initialize(minecraft);
+		ClientRuntime.initialize(minecraft, AutoUpgradeConstants.LOADER, AutoUpgradeConstants.LOADER_VERSION);
 		ClientRuntime.tick(minecraft);
 		while (Keys.openConfig.consumeClick()) {
 			ClientRuntime.openConfig(minecraft, null);

@@ -238,7 +238,7 @@ public final class BundleScreen extends Screen {
 
 	private void openConfirmImport(Path bundlePath) {
 		final BundleScreen self = this;
-		Component message = Component.translatable("autoupgrade.bundle.confirm_message", bundlePath.getFileName().toString());
+		Component message = Component.translatable("autoupgrade.bundle.confirm_message", bundlePath.getFileName().toString(), ClientRuntime.context() == null ? "104.0" : ClientRuntime.context().resourceFormatLabel());
 		minecraft.gui.setScreen(new ConfirmScreen(
 			confirmed -> {
 				if (confirmed) {
@@ -264,3 +264,4 @@ public final class BundleScreen extends Screen {
 		close();
 	}
 }
+

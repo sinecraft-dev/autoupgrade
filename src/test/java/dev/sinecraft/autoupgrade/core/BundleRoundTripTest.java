@@ -110,6 +110,7 @@ class BundleRoundTripTest {
 		BundleManifest manifest = readManifest(outcome.bundlePath());
 		assertEquals(1, manifest.format);
 		assertEquals("26.4", manifest.source.minecraft);
+		assertEquals("fabric", manifest.source.loader);
 		assertEquals("0.20.1", manifest.source.loaderVersion);
 		assertEquals("25", manifest.source.java);
 

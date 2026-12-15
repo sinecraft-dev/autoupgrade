@@ -4,7 +4,10 @@ public final class AutoUpgradeConstants {
 	public static final String MOD_ID = "autoupgrade";
 	public static final String MOD_VERSION = "1.0.0";
 	public static final String MC_VERSION = "26.4";
-	public static final String LOADER = "fabric";
+	public static final String LOADER_FABRIC = "fabric";
+	public static final String LOADER_NEOFORGE = "neoforge";
+	public static final String LOADER_FORGE = "forge";
+	public static final String LOADER = LOADER_FABRIC;
 	public static final String LOADER_VERSION = "0.20.1";
 	public static final String TARGET_JAVA_VERSION = "25";
 	public static final int RESOURCE_PACK_FORMAT_MAJOR = 104;

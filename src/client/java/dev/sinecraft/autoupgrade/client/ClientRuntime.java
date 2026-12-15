@@ -68,11 +68,11 @@ public final class ClientRuntime {
 		void accept(AutoUpgradeException error);
 	}
 
-	public static void initialize(Minecraft minecraft) {
+	public static void initialize(Minecraft minecraft, String loaderName, String loaderVersion) {
 		if (initialized) {
 			return;
 		}
-		context = GameContext.forCurrentInstance(minecraft.gameDirectory.toPath());
+		context = GameContext.forCurrentInstance(minecraft.gameDirectory.toPath(), loaderName, loaderVersion);
 		config = ConfigStore.load(context.configFile(), Instant.now());
 		engine = new AutoUpgradeEngine(context, new ModrinthHttpClient(context.userAgent()), Clock.systemUTC());
 		engine.acknowledgeStartup();

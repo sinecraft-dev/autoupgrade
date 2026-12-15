@@ -1,0 +1,87 @@
+plugins {
+	id 'fabric-loom' version '1.14.9'
+}
+
+version = '1.0.0'
+group = 'dev.sinecraft.autoupgrade'
+
+base {
+	archivesName = 'autoupgrade-1.20.1-fabric'
+}
+
+repositories {
+	maven { url = 'https://maven.fabricmc.net/' }
+	mavenCentral()
+}
+
+def cachedMixin = fileTree("${gradle.gradleUserHomeDir}/caches/modules-2/files-2.1/net.fabricmc/sponge-mixin/0.15.2+mixin.0.8.7") {
+	include '**/sponge-mixin-0.15.2+mixin.0.8.7.jar'
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:1.20.1"
+	mappings loom.officialMojangMappings()
+	implementation "net.fabricmc:fabric-loader:0.15.11"
+	if (!cachedMixin.isEmpty()) {
+		compileOnly files(cachedMixin)
+	} else {
+		compileOnly "net.fabricmc:sponge-mixin:0.15.2+mixin.0.8.7"
+	}
+	testImplementation "com.google.code.gson:gson:2.15.0"
+	testImplementation "org.junit.jupiter:junit-jupiter:5.13.4"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+loom {
+	mods {
+		"autoupgrade" {
+			sourceSet sourceSets.main
+		}
+	}
+}
+
+sourceSets {
+	main {
+		java {
+			srcDirs = ['src/main/java', '../../src/main/java', '../../src/client-legacy/java', '../../src/fabric-legacy/java']
+		}
+		resources {
+			srcDirs = ['src/main/resources', '../../src/fabric-legacy/resources']
+		}
+	}
+}
+
+processResources {
+	from('../../src/main/resources') {
+		exclude 'fabric.mod.json'
+	}
+	def modVersion = project.version
+	inputs.property 'version', modVersion
+	filesMatching('fabric.mod.json') {
+		expand 'version': modVersion
+	}
+}
+
+java {
+	toolchain.languageVersion = JavaLanguageVersion.of(17)
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 17
+	options.encoding = 'UTF-8'
+}
+
+jar {
+	from('../../LICENSE') {
+		rename { "${it}_autoupgrade" }
+	}
+}
+
+test {
+	useJUnitPlatform()
+	testLogging {
+		events "passed", "skipped", "failed"
+		exceptionFormat = "full"
+	}
+}
+

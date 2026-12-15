@@ -105,7 +105,7 @@
   "autoupgrade.bundle.error.not_found": "No file was found at that path.",
   "autoupgrade.bundle.error.not_zip": "The selected file is not a .zip data bundle.",
   "autoupgrade.bundle.confirm_title": "Import this bundle?",
-  "autoupgrade.bundle.confirm_message": "Import %s?\n\n• Existing saves, configs and options are overwritten (replaced files are backed up when backup is enabled).\n• Minecraft will upgrade old worlds; content from missing mods may be lost.\n• Remote Modrinth items are resolved for Minecraft 26.4 / Fabric only; items without a compatible version are skipped.\n• Local mods must pass fabric.mod.json / quilt.mod.json checks for Minecraft 26.4, Fabric Loader 0.20.1 and Java 25; incompatible, corrupt or conflicting local mods are saved as .disabled and not enabled.\n• Local resource packs are enabled only when pack.mcmeta matches format 104.0; local shaders are never auto-enabled and must be selected manually.\n• Restart Minecraft after files are installed.",
+  "autoupgrade.bundle.confirm_message": "Import %s?\n\n• Existing saves, configs and options are overwritten (replaced files are backed up when backup is enabled).\n• Minecraft will upgrade old worlds; content from missing mods may be lost.\n• Remote Modrinth items are resolved for the current Minecraft version and mod loader; items without a compatible version are skipped.\n• Local mods must pass metadata checks for the current loader and Minecraft version (Fabric: fabric.mod.json / quilt.mod.json including loader and Java constraints; NeoForge/Forge: META-INF/mods.toml or META-INF/neoforge.mods.toml); incompatible, corrupt or conflicting local mods are saved as .disabled and not enabled.\n• Local resource packs are enabled only when pack.mcmeta matches format %2$s; local shaders are never auto-enabled and must be selected manually.\n• Restart Minecraft after files are installed.",
 
   "autoupgrade.restart.title": "Restart Minecraft?",
   "autoupgrade.restart.confirm_message": "The current world will be saved, AutoUpgrade will return to the title screen, relaunch Minecraft with the same command line, then close this process gracefully.\n\nPending restart items: %s\n\nIf automatic relaunch fails, you will be asked to restart manually. No token or credential is logged.",
@@ -141,7 +141,8 @@
   "local.reason.missing_constraint": "a required compatibility constraint is missing (%s)",
   "local.reason.invalid_constraint": "a version constraint is invalid (%s)",
   "local.reason.mc_constraint": "Minecraft version is incompatible (%s)",
-  "local.reason.loader_constraint": "Fabric Loader version is incompatible (%s)",
+  "local.reason.loader_constraint": "mod loader version is incompatible (%s)",
+  "local.reason.wrong_loader": "mod loader is incompatible (%s)",
   "local.reason.java_constraint": "Java version is incompatible (%s)",
   "local.reason.conflict_remote": "conflicts with an updated Modrinth mod ID or target path (%s)",
   "local.reason.conflict_local": "duplicates another local mod ID (%s)",
@@ -204,3 +205,4 @@
   "restart.reason.local_mod_installed": "restart required: local mod enabled",
   "restart.reason.options_restored": "restart required: options.txt resource pack selection restored"
 }
+

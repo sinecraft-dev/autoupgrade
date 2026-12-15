@@ -9,23 +9,28 @@ import java.util.Optional;
 import java.util.Set;
 
 public final class VersionResolver {
-	private static final Set<String> RESOURCE_PACK_LOADERS = Set.of("minecraft", "fabric");
+	private static final Set<String> RESOURCE_PACK_LOADERS = Set.of("minecraft", "fabric", "quilt", "forge", "neoforge");
 	private static final Set<String> SHADER_LOADERS = Set.of("iris", "optifine", "canvas");
 
 	private VersionResolver() {
 	}
 
 	public static boolean loadersMatch(BundleKind kind, List<String> loaders) {
+		return loadersMatch(kind, loaders, AutoUpgradeConstants.LOADER);
+	}
+
+	public static boolean loadersMatch(BundleKind kind, List<String> loaders, String loaderName) {
 		if (kind == null || loaders == null || loaders.isEmpty()) {
 			return false;
 		}
+		String targetLoader = GameContext.normalizeLoaderName(loaderName);
 		for (String loader : loaders) {
 			if (loader == null) {
 				continue;
 			}
 			String normalized = loader.toLowerCase(Locale.ROOT);
 			boolean match = switch (kind) {
-				case MOD -> "fabric".equals(normalized);
+				case MOD -> targetLoader.equals(normalized);
 				case RESOURCEPACK -> RESOURCE_PACK_LOADERS.contains(normalized);
 				case SHADER -> SHADER_LOADERS.contains(normalized);
 				default -> false;
@@ -44,7 +49,7 @@ public final class VersionResolver {
 		if (version.gameVersions == null || !version.gameVersions.contains(context.minecraftVersion())) {
 			return false;
 		}
-		if (!loadersMatch(kind, version.loaders)) {
+		if (!loadersMatch(kind, version.loaders, context.loaderName())) {
 			return false;
 		}
 		if (config.updateChannel == null || !config.updateChannel.allows(version.versionType)) {
