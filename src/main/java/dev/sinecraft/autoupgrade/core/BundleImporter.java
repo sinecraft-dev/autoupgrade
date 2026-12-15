@@ -159,6 +159,7 @@ public final class BundleImporter {
 		private final Map<String, PreparedRemote> preparedByProject = new LinkedHashMap<>();
 		private final List<PreparedRemote> preparedOrder = new ArrayList<>();
 		private final Map<String, String> oldVersionsByProject = new HashMap<>();
+		private final Map<String, String> oldModVersionsByProject = new HashMap<>();
 		private final Set<String> remoteDestinations = new HashSet<>();
 		private final Set<String> remoteModIds = new HashSet<>();
 		private final Set<String> localEnabledModIds = new HashSet<>();
@@ -183,6 +184,9 @@ public final class BundleImporter {
 			for (ManifestEntry entry : manifest.entries) {
 				if (EntrySource.MODRINTH.jsonName().equals(entry.source) && entry.modrinth != null) {
 					oldVersionsByProject.putIfAbsent(entry.modrinth.projectId, entry.modrinth.versionNumber);
+					if (entry.modrinth.modVersion != null) {
+						oldModVersionsByProject.putIfAbsent(entry.modrinth.projectId, entry.modrinth.modVersion);
+					}
 				}
 			}
 			collectLocalShaderNames();
@@ -220,7 +224,7 @@ public final class BundleImporter {
 			}
 		}
 
-		private record PreparedRemote(RemoteInstallPlanner.PlannedRemote item, Path staged, String destRel, Path destAbs, String modId) {
+		private record PreparedRemote(RemoteInstallPlanner.PlannedRemote item, Path staged, String destRel, Path destAbs, String modId, String modVersion) {
 		}
 
 		private void prepareRemotes() {
@@ -294,8 +298,10 @@ public final class BundleImporter {
 							break;
 						}
 					}
-					String modId = item.kind() == BundleKind.MOD ? ModCompatibility.readModIdLenient(staged).orElse(null) : null;
-					rootPrepared.add(new PreparedRemote(item, staged, destRel, destAbs, modId));
+					ModCompatibility.ModMetadata modMetadata = item.kind() == BundleKind.MOD ? ModCompatibility.readModMetadataLenient(staged).orElse(null) : null;
+					String modId = modMetadata == null ? null : modMetadata.modId();
+					String modVersion = modMetadata == null ? null : modMetadata.version();
+					rootPrepared.add(new PreparedRemote(item, staged, destRel, destAbs, modId, modVersion));
 				}
 				if (rootSelf) {
 					for (PreparedRemote prepared : rootPrepared) {
@@ -553,12 +559,16 @@ public final class BundleImporter {
 				String oldVersion = oldVersionsByProject.get(item.projectId());
 				boolean hadOld = oldVersion != null && !oldVersion.isBlank();
 				String reasonKey = hadOld ? "remote.reason.updated" : "remote.reason.installed";
-				report.updated.add(ReportItem.update(item.displayName(), prepared.destRel, hadOld ? oldVersion : null, item.versionNumber(), reasonKey, item.kind().manifestName()).withVersion(item.versionNumber()));
+				ReportItem installedItem = ReportItem.update(item.displayName(), prepared.destRel, hadOld ? oldVersion : null, item.versionNumber(), reasonKey, item.kind().manifestName()).withVersion(item.versionNumber());
+				installedItem.oldModVersion = oldModVersionsByProject.get(item.projectId());
+				installedItem.modVersion = prepared.modVersion();
+				report.updated.add(installedItem);
 
 				TrackedEntry tracked = new TrackedEntry();
 				tracked.projectId = item.projectId();
 				tracked.versionId = item.version().id;
 				tracked.versionNumber = item.versionNumber();
+				tracked.modVersion = prepared.modVersion();
 				tracked.datePublished = item.version().datePublished;
 				tracked.kind = item.kind().manifestName();
 				tracked.path = prepared.destRel;

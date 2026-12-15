@@ -100,6 +100,34 @@ class ModCompatibilityTest {
 	}
 
 	@Test
+	void readsModIdAndRealJarVersionFromFabricAndQuiltMetadata() throws Exception {
+		Path fabric = temp.resolve("meta-fabric.jar");
+		TestFixtures.createFabricModJar(fabric, "sodium", "0.9.4+mc26.4", "26.4.x", ">=0.20.1", ">=25");
+		ModCompatibility.ModMetadata fabricMeta = ModCompatibility.readModMetadataLenient(fabric).orElseThrow();
+		assertEquals("sodium", fabricMeta.modId());
+		assertEquals("0.9.4+mc26.4", fabricMeta.version());
+		assertEquals("sodium", ModCompatibility.readModIdLenient(fabric).orElseThrow());
+
+		Path quilt = temp.resolve("meta-quilt.jar");
+		TestFixtures.createQuiltModJar(quilt, "quiltmod", "2.1.0+quilt", "26.4.x", ">=0.20.0", ">=25");
+		ModCompatibility.ModMetadata quiltMeta = ModCompatibility.readModMetadataLenient(quilt).orElseThrow();
+		assertEquals("quiltmod", quiltMeta.modId());
+		assertEquals("2.1.0+quilt", quiltMeta.version());
+
+		Path noVersion = temp.resolve("meta-no-version.jar");
+		TestFixtures.writeZip(noVersion, "fabric.mod.json", "{\"schemaVersion\":1,\"id\":\"noversionmod\"}".getBytes(StandardCharsets.UTF_8));
+		ModCompatibility.ModMetadata noVersionMeta = ModCompatibility.readModMetadataLenient(noVersion).orElseThrow();
+		assertEquals("noversionmod", noVersionMeta.modId());
+		assertTrue(noVersionMeta.version() == null);
+		assertTrue(noVersionMeta.modId() != null && noVersionMeta.version() == null);
+
+		Path corrupt = temp.resolve("meta-corrupt.jar");
+		TestFixtures.writeZip(corrupt, "fabric.mod.json", "{broken".getBytes(StandardCharsets.UTF_8));
+		assertTrue(ModCompatibility.readModMetadataLenient(corrupt).isEmpty());
+		assertTrue(ModCompatibility.readModMetadataLenient(temp.resolve("meta-absent.jar")).isEmpty());
+	}
+
+	@Test
 	void directFabricEvaluationRejectsInvalidConstraintSyntax() {
 		var root = JsonParser.parseString("{\"id\":\"bad\",\"version\":\"1\",\"depends\":{\"minecraft\":\">>26.4\",\"fabricloader\":\"*\",\"java\":\"*\"}}").getAsJsonObject();
 		ModCompatibility.Result result = ModCompatibility.evaluateFabric(root, context());

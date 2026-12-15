@@ -22,6 +22,7 @@ public final class BundleManifest {
 		public String projectId;
 		public String versionId;
 		public String versionNumber;
+		public String modVersion;
 		public String name;
 		public String downloadUrl;
 		public String filename;

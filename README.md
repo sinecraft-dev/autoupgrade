@@ -139,6 +139,7 @@ raw/servers.dat
         "projectId": "AANobbMI",
         "versionId": "...",
         "versionNumber": "0.6.0",
+        "modVersion": "0.6.0+mc26.4",
         "name": "Sodium",
         "downloadUrl": "https://cdn.modrinth.com/...",
         "filename": "sodium-fabric-0.6.0.jar",
@@ -178,6 +179,7 @@ raw/servers.dat
 - `kind`: `mod`, `resourcepack`, `shader`, `config`, `save`, `options`, `file`.
 - `source`: `modrinth` (remote reference only), `local` (payload in `blobs/`), or `raw` (payload at `raw/<path>`).
 - Every local blob and raw file is hash-verified during import. Remote downloads are verified by SHA-512 (and SHA-1 when present) before installation.
+- `modVersion` records the actual `version` declared inside the mod jar's `fabric.mod.json` (or `quilt.mod.json`'s `quilt_loader.version`), which can differ from Modrinth's `versionNumber`; for example Sodium's Modrinth version `mc26.4-0.9.4-fabric` is `0.9.4+mc26.4` inside the jar. It is recorded on export, after import, and after every update.
 - Manifest validation rejects unsupported formats, non-HTTPS or credential-bearing URLs, path traversal, drive/UNC/backslash/ADS/reserved Windows names, duplicate destinations, unsafe blob paths, and missing hashes. ZIP entries are never extracted using attacker-controlled paths; known payload paths are copied to staging and hash-checked first.
 - Limits: 100,000 entries, 32 MiB manifest, 1 GiB per blob/raw file, 512 MiB per remote download, 32 GiB total extracted import payload.
 
@@ -287,6 +289,7 @@ Local shader selection stays in the user's hands. During import AutoUpgrade:
 - After the client starts, on the first client tick, AutoUpgrade schedules a background check if `autoCheckOnStartup` is enabled. The worker is a single daemon thread named `autoupgrade-worker`; file and network work runs on that worker, and UI callbacks are drained on the client thread.
 - Manual **Check for updates** behaves like the startup check; **Update now** forces downloads even if `autoDownload` is off.
 - For each tracked project (`autoupgrade/state.json`), AutoUpgrade queries `/v2/project/{projectId}/version`, filters by 26.4 + loader + channel, and compares the candidate with the tracked version (id, version number, publication date). The installed version is kept when the newest compatible release is older.
+- After every install or update, AutoUpgrade reads the installed jar's `fabric.mod.json` / `quilt.mod.json` and stores the actual mod version as `modVersion` on the tracked entry and on the report item (with `oldModVersion` for comparison). The report screen displays the jar mod version when it differs from Modrinth's version number.
 - If the tracked file is missing, the same compatible version is reinstalled and marked as such.
 - Newer candidates are planned with required dependencies, downloaded to staging, verified, backed up, and atomically moved. Updates reuse the tracked destination path, including dependencies whose filename changed. Each project is processed once per check.
 - A failed check, HTTP error, hash/size mismatch, or unavailable required dependency is reported as a failed item; unrelated items continue. Installation happens only after full verification passes.

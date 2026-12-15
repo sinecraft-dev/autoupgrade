@@ -4,6 +4,7 @@ public final class TrackedEntry {
 	public String projectId;
 	public String versionId;
 	public String versionNumber;
+	public String modVersion;
 	public String datePublished;
 	public String kind;
 	public String path;
@@ -17,6 +18,7 @@ public final class TrackedEntry {
 		copy.projectId = projectId;
 		copy.versionId = versionId;
 		copy.versionNumber = versionNumber;
+		copy.modVersion = modVersion;
 		copy.datePublished = datePublished;
 		copy.kind = kind;
 		copy.path = path;

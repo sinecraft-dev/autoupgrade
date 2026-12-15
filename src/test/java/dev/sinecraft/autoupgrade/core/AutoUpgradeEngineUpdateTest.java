@@ -126,6 +126,7 @@ class AutoUpgradeEngineUpdateTest {
 		ReportItem rootUpdate = byPathSingle(report.updated, "mods/Old1.0.jar");
 		assertEquals("1.0", rootUpdate.oldVersion);
 		assertEquals("2.0", rootUpdate.newVersion);
+		assertEquals("2.0", rootUpdate.modVersion);
 		assertEquals("remote.reason.updated", rootUpdate.reasonKey);
 		assertTrue(hasReason(report.updated, "remote.reason.dependency_installed"));
 		byPathSingle(report.updated, "mods/Dep1.0.jar");
@@ -175,7 +176,8 @@ class AutoUpgradeEngineUpdateTest {
 		TrackedEntry p1State = state.tracked.stream().filter(t -> "p1".equals(t.projectId)).findFirst().orElseThrow();
 		assertEquals("p1-v2", p1State.versionId);
 		assertEquals("mods/Old1.0.jar", p1State.path);
-		assertTrue(state.tracked.stream().anyMatch(t -> "p7".equals(t.projectId) && "mods/Dep1.0.jar".equals(t.path)));
+		assertEquals("2.0", p1State.modVersion);
+		assertTrue(state.tracked.stream().anyMatch(t -> "p7".equals(t.projectId) && "mods/Dep1.0.jar".equals(t.path) && "1.0".equals(t.modVersion)));
 		assertEquals(5, state.pendingRestart.size());
 
 		// Second check is idempotent: no downloads, everything tracked is up to date or unsupported.
@@ -326,8 +328,8 @@ class AutoUpgradeEngineUpdateTest {
 		GameContext context = TestFixtures.context(game);
 		byte[] parentOld = TestFixtures.createFabricModJar(game.resolve("mods/Parent.jar"), "parentmod", "1.0", "~26.4", ">=0.20.1", ">=25");
 		byte[] parentNew = TestFixtures.createFabricModJar(temp.resolve("new/Parent2.jar"), "parentmod", "2.0", "~26.4", ">=0.20.1", ">=25");
-		byte[] depOld = TestFixtures.createFabricModJar(game.resolve("mods/ExistingDep-1.0.jar"), "depmod", "1.0", "~26.4", ">=0.20.1", ">=25");
-		byte[] depNew = TestFixtures.createFabricModJar(temp.resolve("new/ExistingDep-2.0.jar"), "depmod", "2.0", "~26.4", ">=0.20.1", ">=25");
+		byte[] depOld = TestFixtures.createFabricModJar(game.resolve("mods/ExistingDep-1.0.jar"), "depmod", "1.0.0", "~26.4", ">=0.20.1", ">=25");
+		byte[] depNew = TestFixtures.createFabricModJar(temp.resolve("new/ExistingDep-2.0.jar"), "depmod", "2.0.0+mc26.4", "~26.4", ">=0.20.1", ">=25");
 		FakeModrinthApi api = new FakeModrinthApi();
 		api.addProject("parent", "mod", "Parent");
 		api.addVersion("parent", "parent-v1", "1.0", "release", "2026-01-01T00:00:00Z", List.of("fabric"), List.of("26.4"), "Parent.jar", parentOld);
@@ -336,9 +338,11 @@ class AutoUpgradeEngineUpdateTest {
 		api.addProject("depx", "mod", "Dep X");
 		api.addVersion("depx", "depx-v1", "1.0", "release", "2026-01-01T00:00:00Z", List.of("fabric"), List.of("26.4"), "ExistingDep-1.0.jar", depOld);
 		api.addVersion("depx", "depx-v2", "2.0", "release", "2026-02-01T00:00:00Z", List.of("fabric"), List.of("26.4"), "ExistingDep-2.0.jar", depNew);
+		TrackedEntry depTracked = tracked("depx", "depx-v1", "1.0", "2026-01-01T00:00:00Z", "mod", "mods/ExistingDep-1.0.jar", "Dep X 1.0");
+		depTracked.modVersion = "1.0.0";
 		saveState(context,
 			tracked("parent", "parent-v1", "1.0", "2026-01-01T00:00:00Z", "mod", "mods/Parent.jar", "Parent 1.0"),
-			tracked("depx", "depx-v1", "1.0", "2026-01-01T00:00:00Z", "mod", "mods/ExistingDep-1.0.jar", "Dep X 1.0")
+			depTracked
 		);
 		AutoUpgradeEngine engine = new AutoUpgradeEngine(context, api, CLOCK);
 		OperationReport report = engine.checkForUpdates(new AutoUpgradeConfig(), false, false);
@@ -350,9 +354,13 @@ class AutoUpgradeEngineUpdateTest {
 		TrackedEntry depState = engine.loadState().tracked.stream().filter(t -> "depx".equals(t.projectId)).findFirst().orElseThrow();
 		assertEquals("mods/ExistingDep-1.0.jar", depState.path);
 		assertEquals("depx-v2", depState.versionId);
+		assertEquals("2.0", depState.versionNumber);
+		assertEquals("2.0.0+mc26.4", depState.modVersion);
 		ReportItem depReport = byPathSingle(report.updated, "mods/ExistingDep-1.0.jar");
 		assertEquals("1.0", depReport.oldVersion);
 		assertEquals("2.0", depReport.newVersion);
+		assertEquals("1.0.0", depReport.oldModVersion);
+		assertEquals("2.0.0+mc26.4", depReport.modVersion);
 		assertEquals("remote.reason.dependency_updated", depReport.reasonKey);
 	}
 

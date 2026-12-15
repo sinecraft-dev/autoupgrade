@@ -364,6 +364,10 @@ public final class AutoUpgradeEngine {
 
 	private boolean installOne(AutoUpgradeConfig config, StateData state, OperationReport report, PendingItem pendingItem, TrackedEntry rootEntry, boolean fileMissing) {
 		RemoteInstallPlanner.PlannedRemote item = pendingItem.item;
+		String modVersion = null;
+		if (item.kind() == BundleKind.MOD) {
+			modVersion = ModCompatibility.readModMetadataLenient(pendingItem.staged).map(ModCompatibility.ModMetadata::version).orElse(null);
+		}
 		try {
 			if (Files.exists(pendingItem.destAbs) && !Files.isRegularFile(pendingItem.destAbs)) {
 				throw new AutoUpgradeException("bundle.error.target_is_directory", pendingItem.destRel);
@@ -380,6 +384,7 @@ public final class AutoUpgradeEngine {
 		}
 		TrackedEntry existing = pendingItem.isRoot && rootEntry != null ? rootEntry : findTracked(state, item.projectId());
 		String oldVersion = existing == null ? null : existing.versionNumber;
+		String oldModVersion = existing == null ? null : existing.modVersion;
 		String reasonKey;
 		if (pendingItem.isRoot) {
 			reasonKey = fileMissing ? "remote.reason.reinstalled_missing" : "remote.reason.updated";
@@ -390,6 +395,7 @@ public final class AutoUpgradeEngine {
 		tracked.projectId = item.projectId();
 		tracked.versionId = item.version().id;
 		tracked.versionNumber = item.versionNumber();
+		tracked.modVersion = modVersion;
 		tracked.datePublished = item.version().datePublished;
 		tracked.kind = item.kind().manifestName();
 		tracked.path = pendingItem.destRel;
@@ -400,7 +406,10 @@ public final class AutoUpgradeEngine {
 			tracked.sourceBundle = rootEntry != null ? rootEntry.sourceBundle : null;
 		}
 		upsertTracked(state, tracked);
-		report.updated.add(ReportItem.update(item.displayName(), pendingItem.destRel, oldVersion, item.versionNumber(), reasonKey, item.kind().manifestName()).withVersion(item.versionNumber()));
+		ReportItem reportItem = ReportItem.update(item.displayName(), pendingItem.destRel, oldVersion, item.versionNumber(), reasonKey, item.kind().manifestName()).withVersion(item.versionNumber());
+		reportItem.oldModVersion = oldModVersion;
+		reportItem.modVersion = modVersion;
+		report.updated.add(reportItem);
 		PendingRestartItem restart = new PendingRestartItem(item.displayName(), pendingItem.destRel, item.versionNumber(), item.kind().manifestName(), "restart.reason.content_installed");
 		mergePending(state, restart);
 		report.restartRequired.add(ReportItem.update(item.displayName(), pendingItem.destRel, null, item.versionNumber(), "restart.reason.content_installed", null).withVersion(item.versionNumber()));

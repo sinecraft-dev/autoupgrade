@@ -6,6 +6,8 @@ public final class ReportItem {
 	public String oldVersion;
 	public String newVersion;
 	public String version;
+	public String oldModVersion;
+	public String modVersion;
 	public String reasonKey;
 	public String detail;
 

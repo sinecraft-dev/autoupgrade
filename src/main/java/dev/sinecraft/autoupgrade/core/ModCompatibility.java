@@ -31,6 +31,9 @@ public final class ModCompatibility {
 		}
 	}
 
+	public record ModMetadata(String modId, String version) {
+	}
+
 	private record ConstraintOutcome(boolean ok, String failureKey, String detail) {
 		static ConstraintOutcome success() {
 			return new ConstraintOutcome(true, null, null);
@@ -95,6 +98,10 @@ public final class ModCompatibility {
 	}
 
 	public static Optional<String> readModIdLenient(Path jar) {
+		return readModMetadataLenient(jar).map(ModMetadata::modId);
+	}
+
+	public static Optional<ModMetadata> readModMetadataLenient(Path jar) {
 		if (jar == null || !java.nio.file.Files.isRegularFile(jar)) {
 			return Optional.empty();
 		}
@@ -105,9 +112,10 @@ public final class ModCompatibility {
 				if (json != null) {
 					JsonElement parsed = JsonParser.parseString(json);
 					if (parsed.isJsonObject()) {
-						String id = optionalString(parsed.getAsJsonObject(), "id");
+						JsonObject root = parsed.getAsJsonObject();
+						String id = optionalNonBlank(root, "id");
 						if (id != null) {
-							return Optional.of(id);
+							return Optional.of(new ModMetadata(id, optionalNonBlank(root, "version")));
 						}
 					}
 				}
@@ -120,9 +128,10 @@ public final class ModCompatibility {
 					if (parsed.isJsonObject()) {
 						JsonElement loader = parsed.getAsJsonObject().get("quilt_loader");
 						if (loader != null && loader.isJsonObject()) {
-							String id = optionalString(loader.getAsJsonObject(), "id");
+							JsonObject quiltLoader = loader.getAsJsonObject();
+							String id = optionalNonBlank(quiltLoader, "id");
 							if (id != null) {
-								return Optional.of(id);
+								return Optional.of(new ModMetadata(id, optionalNonBlank(quiltLoader, "version")));
 							}
 						}
 					}
@@ -131,6 +140,11 @@ public final class ModCompatibility {
 		} catch (IOException | RuntimeException ignored) {
 		}
 		return Optional.empty();
+	}
+
+	private static String optionalNonBlank(JsonObject object, String key) {
+		String value = optionalString(object, key);
+		return value == null || value.isBlank() ? null : value;
 	}
 
 	public static Result evaluateFabric(JsonObject root, GameContext context) {

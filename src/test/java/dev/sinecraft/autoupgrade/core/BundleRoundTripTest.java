@@ -118,6 +118,7 @@ class BundleRoundTripTest {
 		assertEquals("modrinth", known.source);
 		assertEquals("knownproj", known.modrinth.projectId);
 		assertEquals("knownv1", known.modrinth.versionId);
+		assertEquals("1.0.0", known.modrinth.modVersion);
 		assertEquals("KnownMod.jar", known.modrinth.filename);
 		assertTrue(known.modrinth.downloadUrl.startsWith("https://"));
 		assertEquals(40, known.sha1.length());
@@ -271,6 +272,9 @@ class BundleRoundTripTest {
 		assertEquals(1, byPath(report.updated, "mods/RemoteMod-2.0.jar").size());
 		assertEquals("2.0.0", byPathSingle(report.updated, "mods/RemoteMod-2.0.jar").newVersion);
 		assertEquals("1.0.0", byPathSingle(report.updated, "mods/RemoteMod-2.0.jar").oldVersion);
+		assertEquals("2.0.0", byPathSingle(report.updated, "mods/RemoteMod-2.0.jar").modVersion);
+		assertEquals("1.0.0", byPathSingle(report.updated, "mods/RemoteMod-2.0.jar").oldModVersion);
+		assertEquals("1.5.0", byPathSingle(report.updated, "mods/DepMod-1.5.jar").modVersion);
 		assertEquals(1, byPath(report.updated, "mods/DepMod-1.5.jar").size());
 		assertEquals(1, byPath(report.updated, "resourcepacks/RemoteRP-2.0.zip").size());
 		assertEquals(1, byPath(report.updated, "shaderpacks/RemoteShader-2.0.zip").size());
@@ -349,8 +353,8 @@ class BundleRoundTripTest {
 		// Tracked state and pending restart handling.
 		StateData state = newEngine.loadState();
 		assertEquals(4, state.tracked.size(), String.valueOf(state.tracked.stream().map(t -> t.projectId).toList()));
-		assertTrue(state.tracked.stream().anyMatch(t -> "remoteprj".equals(t.projectId) && "mods/RemoteMod-2.0.jar".equals(t.path)));
-		assertTrue(state.tracked.stream().anyMatch(t -> "depprj".equals(t.projectId)));
+		assertTrue(state.tracked.stream().anyMatch(t -> "remoteprj".equals(t.projectId) && "mods/RemoteMod-2.0.jar".equals(t.path) && "2.0.0".equals(t.modVersion)));
+		assertTrue(state.tracked.stream().anyMatch(t -> "depprj".equals(t.projectId) && "1.5.0".equals(t.modVersion)));
 		assertTrue(state.pendingRestart.stream().anyMatch(p -> "options.txt".equals(p.path)));
 		assertTrue(report.restartRequired.stream().anyMatch(r -> "mods/RemoteMod-2.0.jar".equals(r.path)));
 		assertTrue(report.restartRequired.stream().anyMatch(r -> "mods/LocalGood.jar".equals(r.path)));

@@ -71,6 +71,11 @@ public final class UiText {
 		if (hasNew && !(hasOld && item.oldVersion.equals(item.newVersion))) {
 			line.append(" (").append(hasOld ? item.oldVersion + " → " + item.newVersion : item.newVersion).append(")");
 		}
+		boolean hasModVersion = item.modVersion != null && !item.modVersion.isBlank();
+		boolean modVersionChanged = hasModVersion && item.oldModVersion != null && !item.oldModVersion.isBlank() && !item.oldModVersion.equals(item.modVersion);
+		if (hasModVersion && (modVersionChanged || !item.modVersion.equals(item.newVersion) || !item.modVersion.equals(item.version))) {
+			line.append(" [mod ").append(modVersionChanged ? item.oldModVersion + " → " + item.modVersion : item.modVersion).append("]");
+		}
 		return line;
 	}
 

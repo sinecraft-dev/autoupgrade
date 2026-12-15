@@ -252,6 +252,7 @@ public final class BundleExporter {
 		ref.projectId = version.projectId;
 		ref.versionId = version.id;
 		ref.versionNumber = version.versionNumber;
+		ref.modVersion = item.kind == BundleKind.MOD ? ModCompatibility.readModMetadataLenient(item.file).map(ModCompatibility.ModMetadata::version).orElse(null) : null;
 		ref.name = version.name != null && !version.name.isBlank() ? version.name : file.filename;
 		ref.versionType = version.versionType;
 		ref.datePublished = version.datePublished;
