@@ -266,7 +266,7 @@ jobs:
               --arg project_id "$PROJECT_ID" \
               --argjson loaders "$LOADERS" \
               --argjson game_versions "$GAME_VERSIONS" \
-              '{name:$name, version_number:$version_number, changelog:$changelog, dependencies:[], game_versions:$game_versions, version_type:$version_type, loaders:$loaders, featured:false, project_id:$project_id, file_parts:["file"], primary_file:"file"}')
+              '{name:$name, version_number:$version_number, changelog:$changelog, dependencies:[], game_versions:$game_versions, environment:"client_only", version_type:$version_type, loaders:$loaders, featured:false, project_id:$project_id, file_parts:["file"], primary_file:"file"}')
             echo "Uploading $JAR as $VERSION_NUMBER ($LOADERS, $GAME_VERSIONS)..."
             HTTP=$(curl -sS -o upload-response.json -w '%{http_code}' -X POST "https://api.modrinth.com/v2/version" \
               -H "Authorization: Bearer $MODRINTH_TOKEN" \
@@ -292,6 +292,58 @@ jobs:
           1.20.6-fabric|["fabric"]|["1.20.6"]
           1.21.1-fabric|["fabric"]|["1.21.1"]
           EOF
+
+      - name: Normalize Minecraft environment metadata
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          PROJECT_ID: ${{ steps.project.outputs.project_id }}
+        run: |
+          set -euo pipefail
+          UA="sinecraft-dev/autoupgrade/1.0.0 (https://github.com/sinecraft-dev/autoupgrade)"
+          HTTP=$(curl -sS -o project-versions.json -w '%{http_code}' -H "Authorization: Bearer $MODRINTH_TOKEN" -H "User-Agent: $UA" "https://api.modrinth.com/v2/project/$PROJECT_ID/version")
+          if [ "$HTTP" != "200" ]; then
+            echo "::error::Could not list Modrinth versions for project $PROJECT_ID (HTTP $HTTP)"
+            cat project-versions.json || true
+            exit 1
+          fi
+          VERSION_IDS=$(jq -r '.[].id' project-versions.json)
+          for VERSION_ID in $VERSION_IDS; do
+            echo "Setting environment=client_only on version $VERSION_ID"
+            HTTP=$(curl -sS -o version-edit-response.json -w '%{http_code}' -X PATCH "https://api.modrinth.com/v3/version/$VERSION_ID" \
+              -H "Authorization: Bearer $MODRINTH_TOKEN" \
+              -H "User-Agent: $UA" \
+              -H "Content-Type: application/json" \
+              --data '{"minecraft_mod":{"environment":"client_only"}}')
+            if [ "$HTTP" != "204" ] && [ "$HTTP" != "200" ]; then
+              echo "::error::Failed to update environment metadata for version $VERSION_ID (HTTP $HTTP)"
+              cat version-edit-response.json || true
+              echo "The MODRINTH_TOKEN personal access token needs the VERSION_WRITE scope."
+              exit 1
+            fi
+          done
+          echo "Updated Minecraft environment metadata for $(printf '%s\n' "$VERSION_IDS" | grep -c .) versions."
+
+      - name: Upload project icon
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          PROJECT_ID: ${{ steps.project.outputs.project_id }}
+        run: |
+          set -euo pipefail
+          UA="sinecraft-dev/autoupgrade/1.0.0 (https://github.com/sinecraft-dev/autoupgrade)"
+          ICON="src/main/resources/assets/autoupgrade/icon.png"
+          HTTP=$(curl -sS -o icon-response.json -w '%{http_code}' -X PATCH "https://api.modrinth.com/v2/project/$PROJECT_ID/icon" \
+            -H "Authorization: Bearer $MODRINTH_TOKEN" \
+            -H "User-Agent: $UA" \
+            -H "Content-Type: image/png" \
+            --data-binary "@$ICON")
+          if [ "$HTTP" != "204" ] && [ "$HTTP" != "200" ]; then
+            echo "::warning::Modrinth project icon upload was skipped (HTTP $HTTP)"
+            cat icon-response.json || true
+          else
+            echo "Uploaded Modrinth project icon."
+          fi
 
       - name: Submit draft project for review
         shell: bash
