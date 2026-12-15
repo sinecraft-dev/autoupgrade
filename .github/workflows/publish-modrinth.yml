@@ -167,7 +167,7 @@ jobs:
           if [ -n "$PROJECT_ID" ]; then
             echo "Using Modrinth project id from repository variable: $PROJECT_ID"
           else
-            HTTP=$(curl -sS -o project.json -w '%{http_code}' -H "User-Agent: $UA" "https://api.modrinth.com/v2/project/$MODRINTH_PROJECT_SLUG")
+            HTTP=$(curl -sS -o project.json -w '%{http_code}' -H "User-Agent: $UA" -H "Authorization: Bearer $MODRINTH_TOKEN" "https://api.modrinth.com/v2/project/$MODRINTH_PROJECT_SLUG")
             if [ "$HTTP" = "200" ]; then
               PROJECT_ID=$(jq -r '.id' project.json)
               echo "Found existing Modrinth project '$MODRINTH_PROJECT_SLUG': $PROJECT_ID"
@@ -189,6 +189,9 @@ jobs:
                 wiki_url: null,
                 discord_url: null,
                 donation_urls: [],
+                initial_versions: [],
+                requested_status: "approved",
+                is_draft: true,
                 project_type: "mod"
               }')
               HTTP=$(curl -sS -o project.json -w '%{http_code}' -X POST "https://api.modrinth.com/v2/project" \
