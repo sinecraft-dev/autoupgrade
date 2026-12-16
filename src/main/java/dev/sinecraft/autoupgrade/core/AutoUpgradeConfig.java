@@ -13,6 +13,9 @@ public final class AutoUpgradeConfig {
 	public boolean enableGitHubSource = true;
 	public boolean enableCurseForgeSource = true;
 	public Map<String, String> githubRepositories = new LinkedHashMap<>();
+	public String serverSyncUrl = "";
+	public boolean serverSyncAutoCheckOnStartup = true;
+	public boolean serverSyncAutoInstall = false;
 
 	public AutoUpgradeConfig copy() {
 		AutoUpgradeConfig copy = new AutoUpgradeConfig();
@@ -25,6 +28,9 @@ public final class AutoUpgradeConfig {
 		copy.enableGitHubSource = enableGitHubSource;
 		copy.enableCurseForgeSource = enableCurseForgeSource;
 		copy.githubRepositories = githubRepositories == null ? new LinkedHashMap<>() : new LinkedHashMap<>(githubRepositories);
+		copy.serverSyncUrl = serverSyncUrl == null ? "" : serverSyncUrl;
+		copy.serverSyncAutoCheckOnStartup = serverSyncAutoCheckOnStartup;
+		copy.serverSyncAutoInstall = serverSyncAutoInstall;
 		return copy;
 	}
 
@@ -34,6 +40,9 @@ public final class AutoUpgradeConfig {
 		}
 		if (githubRepositories == null) {
 			githubRepositories = new LinkedHashMap<>();
+		}
+		if (serverSyncUrl == null) {
+			serverSyncUrl = "";
 		}
 	}
 }

@@ -24,6 +24,7 @@ public final class ConfigScreen extends Screen {
 	private Button bundlesButton;
 	private Button checkButton;
 	private Button updateButton;
+	private Button syncButton;
 	private Button reportButton;
 	private Button restartButton;
 	private int panelLeft;
@@ -74,8 +75,10 @@ public final class ConfigScreen extends Screen {
 			ClientRuntime.startCheck(minecraft, false, false, true, this)).bounds(panelLeft, top + rowStep * 4, columnWidth, 20).build());
 		updateButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.update_now"), button ->
 			ClientRuntime.startCheck(minecraft, false, true, true, this)).bounds(rightX, top + rowStep * 4, columnWidth, 20).build());
+		syncButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.server_sync"), button ->
+			ClientRuntime.startServerSyncCheck(minecraft, this)).bounds(panelLeft, top + rowStep * 5, panelWidth, 20).build());
 
-		statusTop = top + rowStep * 5 + 4;
+		statusTop = top + rowStep * 6 + 4;
 		footerY = height - 26;
 		int footerGap = 4;
 		int footerWidth = (panelWidth - footerGap * 3) / 4;
@@ -128,6 +131,7 @@ public final class ConfigScreen extends Screen {
 		boolean busy = ClientRuntime.isBusy();
 		checkButton.active = !busy;
 		updateButton.active = !busy;
+		syncButton.active = !busy;
 		restartButton.active = !ClientRuntime.isRestartInProgress();
 	}
 

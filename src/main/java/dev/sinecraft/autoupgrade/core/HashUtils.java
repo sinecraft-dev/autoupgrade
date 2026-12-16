@@ -47,6 +47,10 @@ public final class HashUtils {
 		return hash(file).sha256();
 	}
 
+	public static String sha1(byte[] bytes) {
+		return hex(digest("SHA-1").digest(bytes));
+	}
+
 	public static String sha512(byte[] bytes) {
 		return hex(digest("SHA-512").digest(bytes));
 	}

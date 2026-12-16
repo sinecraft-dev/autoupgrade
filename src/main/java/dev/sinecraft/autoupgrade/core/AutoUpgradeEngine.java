@@ -94,6 +94,30 @@ public final class AutoUpgradeEngine {
 		}
 	}
 
+	public synchronized AutoModpackSyncClient.SyncOffer checkServerSync(AutoUpgradeConfig config) throws AutoUpgradeException {
+		return new AutoModpackSyncClient(context, clock).check(config.serverSyncUrl, AutoModpackSyncClient.resolveBearerToken());
+	}
+
+	public synchronized OperationReport applyServerSync(AutoModpackSyncClient.SyncOffer offer, AutoUpgradeConfig config) throws AutoUpgradeException {
+		Instant now = clock.instant();
+		String label = offer == null || offer.modpackName == null || offer.modpackName.isBlank()
+			? (offer == null ? "server-sync" : offer.baseUrl)
+			: offer.modpackName;
+		try {
+			OperationReport report = new AutoModpackSyncClient(context, clock).apply(offer, config, AutoModpackSyncClient.resolveBearerToken());
+			StateData state = loadState();
+			for (ReportItem item : report.restartRequired) {
+				mergePending(state, new PendingRestartItem(item.name, item.path, null, "mod", item.reasonKey));
+			}
+			state.lastReport = report;
+			saveState(state);
+			return report;
+		} catch (AutoUpgradeException e) {
+			recordFailureReport("server_sync", label, e, now);
+			throw e;
+		}
+	}
+
 	private void removeOldTrackedFiles(StateData state, List<TrackedEntry> incoming, AutoUpgradeConfig config, OperationReport report) {
 		BackupManager backup = new BackupManager(context, config.backupOldFiles, "import", clock.instant());
 		for (TrackedEntry tracked : incoming) {

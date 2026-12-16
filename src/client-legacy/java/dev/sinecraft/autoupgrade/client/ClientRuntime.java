@@ -7,6 +7,7 @@ import dev.sinecraft.autoupgrade.client.ui.UiText;
 import dev.sinecraft.autoupgrade.core.AutoUpgradeConfig;
 import dev.sinecraft.autoupgrade.core.AutoUpgradeEngine;
 import dev.sinecraft.autoupgrade.core.AutoUpgradeException;
+import dev.sinecraft.autoupgrade.core.AutoModpackSyncClient;
 import dev.sinecraft.autoupgrade.core.BundleExporter;
 import dev.sinecraft.autoupgrade.core.ConfigStore;
 import dev.sinecraft.autoupgrade.core.GameContext;
@@ -49,6 +50,7 @@ public final class ClientRuntime {
 	private static volatile long revision;
 	private static boolean initialized;
 	private static boolean startupCheckDone;
+	private static boolean startupSyncDone;
 	private static boolean restartInProgress;
 	private static boolean restartChildStarted;
 	private static int restartWaitTicks;
@@ -90,6 +92,12 @@ public final class ClientRuntime {
 			startupCheckDone = true;
 			if (config.autoCheckOnStartup) {
 				startCheck(minecraft, true, false, false, null);
+			}
+		}
+		if (!startupSyncDone) {
+			startupSyncDone = true;
+			if (config.serverSyncAutoCheckOnStartup && config.serverSyncUrl != null && !config.serverSyncUrl.isBlank()) {
+				startServerSyncCheck(minecraft, null);
 			}
 		}
 		tickRestart(minecraft);
@@ -349,6 +357,96 @@ public final class ClientRuntime {
 			revision++;
 			minecraft.setScreen(new MessageScreen(new ConfigScreen(null), Component.translatable("autoupgrade.error.import_title"), message));
 		});
+	}
+
+	public static void startServerSyncCheck(Minecraft minecraft, Screen returnScreen) {
+		if (!initialized) {
+			return;
+		}
+		AutoUpgradeConfig snapshot = config.copy();
+		if (snapshot.serverSyncUrl == null || snapshot.serverSyncUrl.isBlank()) {
+			notify(minecraft, Component.translatable("autoupgrade.toast.server_sync_failed.title"), Component.translatable("server-sync.error.no_url"));
+			return;
+		}
+		boolean submitted = submit("autoupgrade.status.server_sync_checking", () -> {
+			AutoModpackSyncClient.SyncOffer offer = engine.checkServerSync(snapshot);
+			ui(() -> completeServerSyncOffer(minecraft, offer, snapshot, returnScreen));
+		}, error -> {
+			notify(minecraft, Component.translatable("autoupgrade.toast.server_sync_failed.title"), localizedError(error));
+			statusMessage = Component.translatable("autoupgrade.status.server_sync_failed");
+			revision++;
+		});
+		if (!submitted) {
+			statusMessage = Component.translatable("autoupgrade.status.busy");
+			revision++;
+		}
+	}
+
+	private static void completeServerSyncOffer(Minecraft minecraft, AutoModpackSyncClient.SyncOffer offer, AutoUpgradeConfig snapshot, Screen returnScreen) {
+		BUSY.set(false);
+		revision++;
+		String packName = offer.modpackName == null || offer.modpackName.isBlank() ? offer.baseUrl : offer.modpackName;
+		if (!offer.hasChanges()) {
+			statusMessage = Component.translatable("autoupgrade.status.server_sync_up_to_date");
+			revision++;
+			notify(minecraft, Component.translatable("autoupgrade.toast.server_sync_ok.title"),
+				Component.translatable("autoupgrade.toast.server_sync_ok.message", packName, offer.upToDate));
+			return;
+		}
+		if (snapshot.serverSyncAutoInstall) {
+			startServerSyncApply(minecraft, offer, snapshot, returnScreen);
+			return;
+		}
+		statusMessage = Component.translatable("autoupgrade.status.server_sync_waiting");
+		revision++;
+		Component message = Component.translatable("autoupgrade.server_sync.confirm_message", packName, offer.toInstall, offer.toUpdate, offer.toRemove);
+		minecraft.setScreen(new ConfirmScreen(
+			confirmed -> {
+				if (confirmed) {
+					startServerSyncApply(minecraft, offer, snapshot, returnScreen);
+				} else {
+					statusMessage = Component.translatable("autoupgrade.status.idle");
+					revision++;
+					minecraft.setScreen(returnScreen);
+				}
+			},
+			Component.translatable("autoupgrade.server_sync.confirm_title"),
+			message,
+			Component.translatable("autoupgrade.server_sync.confirm_yes"),
+			Component.translatable("autoupgrade.button.cancel")
+		));
+	}
+
+	public static void startServerSyncApply(Minecraft minecraft, AutoModpackSyncClient.SyncOffer offer, AutoUpgradeConfig snapshot, Screen returnScreen) {
+		if (!initialized) {
+			return;
+		}
+		boolean submitted = submit("autoupgrade.status.server_syncing", () -> {
+			OperationReport report = engine.applyServerSync(offer, snapshot);
+			StateData fresh = engine.loadState();
+			ui(() -> {
+				state = fresh;
+				BUSY.set(false);
+				statusMessage = report.failed.isEmpty()
+					? Component.translatable("autoupgrade.status.server_sync_done")
+					: Component.translatable("autoupgrade.status.server_sync_partial");
+				revision++;
+				notify(minecraft, Component.translatable("autoupgrade.toast.server_sync_done.title"),
+					Component.translatable("autoupgrade.toast.server_sync_done.message", report.installed.size() + report.updated.size(), report.failed.size()));
+				if (!fresh.pendingRestart.isEmpty()) {
+					notify(minecraft, Component.translatable("autoupgrade.toast.restart_required.title"), restartMessage(report, fresh));
+				}
+				minecraft.setScreen(new ReportScreen(returnScreen, report));
+			});
+		}, error -> {
+			notify(minecraft, Component.translatable("autoupgrade.toast.server_sync_failed.title"), localizedError(error));
+			statusMessage = Component.translatable("autoupgrade.status.server_sync_failed");
+			revision++;
+		});
+		if (!submitted) {
+			statusMessage = Component.translatable("autoupgrade.status.busy");
+			revision++;
+		}
 	}
 
 	private static boolean submit(String startKey, WorkerJob job, FailureUi failureUi) {

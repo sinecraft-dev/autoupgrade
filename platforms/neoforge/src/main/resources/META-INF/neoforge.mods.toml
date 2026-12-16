@@ -17,11 +17,11 @@ Automatic instance bundle export/import and modpack updates for Minecraft 26.4 o
     type="required"
     versionRange="[26.4.0.25-beta,)"
     ordering="NONE"
-    side="CLIENT"
+    side="BOTH"
 
 [[dependencies.autoupgrade]]
     modId="minecraft"
     type="required"
     versionRange="[26.4]"
     ordering="NONE"
-    side="CLIENT"
+    side="BOTH"

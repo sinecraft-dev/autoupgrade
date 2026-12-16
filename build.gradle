@@ -9,6 +9,14 @@ base {
 	archivesName = project.archives_base_name
 }
 
+sourceSets {
+	main {
+		java {
+			srcDir 'src/fabric/java'
+		}
+	}
+}
+
 loom {
 	splitEnvironmentSourceSets()
 

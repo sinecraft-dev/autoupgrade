@@ -88,4 +88,41 @@ public final class AutoUpgradeForge {
 			return loaderVersion;
 		}
 	}
+
+	@Mod.EventBusSubscriber(modid = MOD_ID)
+	public static final class ServerEvents {
+		private ServerEvents() {
+		}
+
+		@SubscribeEvent
+		public static void onServerStarting(net.minecraftforge.event.server.ServerStartingEvent event) {
+			net.minecraft.server.MinecraftServer server = event.getServer();
+			if (!server.isDedicatedServer()) {
+				return;
+			}
+			dev.sinecraft.autoupgrade.core.AutoUpgradeServerRuntime.start(dev.sinecraft.autoupgrade.core.GameContext.forCurrentInstance(
+				server.getServerDirectory(), "forge", resolveLoaderVersion()));
+		}
+
+		@SubscribeEvent
+		public static void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+			if (event.getServer().isDedicatedServer()) {
+				dev.sinecraft.autoupgrade.core.AutoUpgradeServerRuntime.stop();
+			}
+		}
+
+		private static String resolveLoaderVersion() {
+			String resolved = "67.0.2";
+			try {
+				resolved = ModList.getMods().stream()
+					.filter(info -> "forge".equals(info.getModId()))
+					.map(info -> info.getVersion() == null ? null : info.getVersion().toString())
+					.filter(version -> version != null && !version.isBlank())
+					.findFirst()
+					.orElse("67.0.2");
+			} catch (RuntimeException | LinkageError ignored) {
+			}
+			return resolved;
+		}
+	}
 }

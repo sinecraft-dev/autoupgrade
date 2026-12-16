@@ -14,8 +14,11 @@
 	},
 	"license": "MIT",
 	"icon": "assets/autoupgrade/icon.png",
-	"environment": "client",
+	"environment": "*",
 	"entrypoints": {
+		"main": [
+			"dev.sinecraft.autoupgrade.fabric.AutoUpgradeFabricServer"
+		],
 		"client": [
 			"dev.sinecraft.autoupgrade.client.AutoUpgradeClient"
 		]

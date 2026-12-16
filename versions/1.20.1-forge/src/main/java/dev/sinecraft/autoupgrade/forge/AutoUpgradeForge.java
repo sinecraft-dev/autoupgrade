@@ -17,8 +17,31 @@ public final class AutoUpgradeForge {
 	public static final String MOD_ID = AutoUpgradeConstants.MOD_ID;
 
 	public AutoUpgradeForge() {
-		FMLJavaModLoadingContext.get().getModEventBus().addListener(ClientEvents::onRegisterKeyMappings);
-		MinecraftForge.EVENT_BUS.addListener(ClientEvents::onClientTick);
+		if (net.minecraftforge.fml.loading.FMLEnvironment.dist.isClient()) {
+			FMLJavaModLoadingContext.get().getModEventBus().addListener(ClientEvents::onRegisterKeyMappings);
+			MinecraftForge.EVENT_BUS.addListener(ClientEvents::onClientTick);
+		}
+		MinecraftForge.EVENT_BUS.addListener(ServerEvents::onServerStarting);
+		MinecraftForge.EVENT_BUS.addListener(ServerEvents::onServerStopped);
+	}
+
+	public static final class ServerEvents {
+		private ServerEvents() {
+		}
+
+		private static void onServerStarting(net.minecraftforge.event.server.ServerStartingEvent event) {
+			if (!event.getServer().isDedicatedServer()) {
+				return;
+			}
+			dev.sinecraft.autoupgrade.core.AutoUpgradeServerRuntime.start(dev.sinecraft.autoupgrade.core.GameContext.forCurrentInstance(
+				event.getServer().getServerDirectory().toPath(), "forge", "47.4.16"));
+		}
+
+		private static void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+			if (event.getServer().isDedicatedServer()) {
+				dev.sinecraft.autoupgrade.core.AutoUpgradeServerRuntime.stop();
+			}
+		}
 	}
 
 	public static final class ClientEvents {
