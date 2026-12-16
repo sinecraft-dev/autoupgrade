@@ -21,6 +21,9 @@
 		],
 		"client": [
 			"dev.sinecraft.autoupgrade.client.AutoUpgradeClient"
+		],
+		"modmenu": [
+			"dev.sinecraft.autoupgrade.client.AutoUpgradeModMenu"
 		]
 	},
 	"mixins": [
