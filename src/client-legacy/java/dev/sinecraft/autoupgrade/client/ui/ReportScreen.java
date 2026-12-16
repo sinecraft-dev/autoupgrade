@@ -18,18 +18,21 @@ public final class ReportScreen extends Screen {
 	private record Section(String titleKey, List<ReportItem> items, int color) {
 	}
 
+	private static final int SCROLLBAR_WIDTH = 4;
+	private static final int SCROLLBAR_GAP = 4;
+
 	private final Screen parent;
 	private final OperationReport report;
 	private final List<ReportLine> lines = new ArrayList<>();
-	private int page;
-	private int pageCount = 1;
-	private int linesPerPage = 1;
+	private int scrollLine;
+	private int visibleLines = 1;
 	private int textLeft;
 	private int textWidth;
 	private int textTop;
+	private int contentBottom;
 	private int footerY;
-	private Button previousButton;
-	private Button nextButton;
+	private int scrollbarLeft;
+	private boolean draggingScrollbar;
 
 	public ReportScreen(Screen parent, OperationReport report) {
 		super(Component.translatable("autoupgrade.report.title"));
@@ -39,40 +42,107 @@ public final class ReportScreen extends Screen {
 
 	@Override
 	protected void init() {
-		textWidth = Math.min(440, Math.max(180, width - 28));
+		draggingScrollbar = false;
+		textWidth = Math.min(420, Math.max(180, width - 40));
 		textLeft = (width - textWidth) / 2;
 		textTop = 40;
 		footerY = height - 26;
-		linesPerPage = Math.max(1, (footerY - textTop - 6) / (font.lineHeight + 2));
+		contentBottom = footerY - 6;
+		visibleLines = Math.max(1, (contentBottom - textTop) / (font.lineHeight + 2));
+		scrollbarLeft = textLeft + textWidth + SCROLLBAR_GAP;
 		rebuildLines();
-		pageCount = Math.max(1, (lines.size() + linesPerPage - 1) / linesPerPage);
-		page = Math.max(0, Math.min(page, pageCount - 1));
-
-		previousButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.previous"), button -> {
-			if (page > 0) {
-				page--;
-				updateButtons();
-			}
-		}).bounds(8, footerY, 70, 20).build());
-		nextButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.next"), button -> {
-			if (page + 1 < pageCount) {
-				page++;
-				updateButtons();
-			}
-		}).bounds(width - 78, footerY, 70, 20).build());
+		clampScroll();
 		addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.done"), button -> close())
 			.bounds((width - 90) / 2, footerY, 90, 20)
 			.build());
-		updateButtons();
 	}
 
-	private void updateButtons() {
-		if (previousButton != null) {
-			previousButton.active = page > 0;
+	private void clampScroll() {
+		int maxScroll = Math.max(0, lines.size() - visibleLines);
+		scrollLine = Math.max(0, Math.min(scrollLine, maxScroll));
+	}
+
+	private int maxScroll() {
+		return Math.max(0, lines.size() - visibleLines);
+	}
+
+	private boolean isScrollable() {
+		return lines.size() > visibleLines;
+	}
+
+	private int trackHeight() {
+		return visibleLines * (font.lineHeight + 2);
+	}
+
+	private void scrollBy(int delta) {
+		if (delta == 0) {
+			return;
 		}
-		if (nextButton != null) {
-			nextButton.active = page + 1 < pageCount;
+		scrollLine = Math.max(0, Math.min(scrollLine + delta, maxScroll()));
+	}
+
+	private boolean overScrollbar(double mouseX, double mouseY) {
+		if (!isScrollable()) {
+			return false;
 		}
+		int trackTop = textTop;
+		int trackBottom = trackTop + trackHeight();
+		return mouseX >= scrollbarLeft - 3 && mouseX <= scrollbarLeft + SCROLLBAR_WIDTH + 3
+			&& mouseY >= trackTop && mouseY <= trackBottom;
+	}
+
+	private void scrollToMouse(double mouseY) {
+		int trackTop = textTop;
+		int track = Math.max(1, trackHeight());
+		double ratio = (mouseY - trackTop) / track;
+		ratio = Math.max(0.0, Math.min(1.0, ratio));
+		scrollLine = (int) Math.round(ratio * maxScroll());
+	}
+
+	private boolean handleScroll(double mouseY, double scrollY) {
+		if (isScrollable() && mouseY >= textTop && mouseY <= contentBottom) {
+			int step = Math.max(1, (int) Math.round(scrollY * 3));
+			int before = scrollLine;
+			scrollBy(-step);
+			return scrollLine != before;
+		}
+		return false;
+	}
+
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
+		return handleScroll(mouseY, scrollY);
+	}
+
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		return handleScroll(mouseY, scrollY);
+	}
+
+	@Override
+	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		if (button == 0 && overScrollbar(mouseX, mouseY)) {
+			draggingScrollbar = true;
+			scrollToMouse(mouseY);
+			return true;
+		}
+		return super.mouseClicked(mouseX, mouseY, button);
+	}
+
+	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		if (draggingScrollbar) {
+			scrollToMouse(mouseY);
+			return true;
+		}
+		return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		if (draggingScrollbar) {
+			draggingScrollbar = false;
+			return true;
+		}
+		return super.mouseReleased(mouseX, mouseY, button);
 	}
 
 	private void rebuildLines() {
@@ -124,16 +194,22 @@ public final class ReportScreen extends Screen {
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		graphics.drawCenteredString(font, title, width / 2, 10, UiText.COLOR_WHITE);
-		graphics.drawCenteredString(font, Component.translatable("autoupgrade.report.page", page + 1, pageCount), width / 2, 25, UiText.COLOR_GRAY);
 		int y = textTop;
-		int start = page * linesPerPage;
-		int end = Math.min(lines.size(), start + linesPerPage);
-		for (int i = start; i < end; i++) {
+		int end = Math.min(lines.size(), scrollLine + visibleLines);
+		for (int i = scrollLine; i < end; i++) {
 			ReportLine line = lines.get(i);
 			if (line.sequence() != null) {
 				graphics.drawString(font, line.sequence(), textLeft, y, line.color(), true);
 			}
 			y += font.lineHeight + 2;
+		}
+		if (isScrollable()) {
+			int trackTop = textTop;
+			int track = trackHeight();
+			int barHeight = Math.max(16, track * visibleLines / lines.size());
+			int barY = trackTop + (int) Math.round((track - barHeight) * (double) scrollLine / maxScroll());
+			graphics.fill(scrollbarLeft, trackTop, scrollbarLeft + SCROLLBAR_WIDTH, trackTop + track, 0x40FFFFFF);
+			graphics.fill(scrollbarLeft, barY, scrollbarLeft + SCROLLBAR_WIDTH, barY + barHeight, 0xFFB8B8B8);
 		}
 		super.render(graphics, mouseX, mouseY, partialTick);
 	}
@@ -149,4 +225,3 @@ public final class ReportScreen extends Screen {
 		close();
 	}
 }
-

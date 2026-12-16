@@ -7,6 +7,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 import java.io.IOException;
@@ -23,7 +24,9 @@ import java.util.Locale;
 import java.util.stream.Stream;
 
 public final class BundleScreen extends Screen {
-	private static final int PAGE_SIZE = 3;
+	private static final int ROW_HEIGHT = 26;
+	private static final int SCROLLBAR_WIDTH = 4;
+	private static final int SCROLLBAR_GAP = 4;
 	private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
 
 	private record BundleRow(Path path, String name, long size, long modifiedMillis) {
@@ -32,15 +35,18 @@ public final class BundleScreen extends Screen {
 	private final Screen parent;
 	private final List<BundleRow> bundles = new ArrayList<>();
 	private final List<Button> rowButtons = new ArrayList<>();
-	private int page;
+	private int scrollRow;
+	private int visibleRows = 1;
 	private int panelLeft;
 	private int panelWidth;
 	private int rowStartY;
+	private int rowBottom;
+	private int pathY;
 	private int footerY;
+	private int scrollbarLeft;
+	private boolean draggingScrollbar;
 	private Button exportButton;
 	private Button pathImportButton;
-	private Button previousButton;
-	private Button nextButton;
 	private EditBox pathInput;
 	private String localMessageKey;
 	private long seenRevision = -1;
@@ -52,56 +58,55 @@ public final class BundleScreen extends Screen {
 
 	@Override
 	protected void init() {
-		panelWidth = Math.min(340, Math.max(220, width - 16));
+		draggingScrollbar = false;
+		panelWidth = Math.min(326, Math.max(200, width - 32));
 		panelLeft = (width - panelWidth) / 2;
 		rowStartY = 72;
 		footerY = height - 26;
+		pathY = footerY - 24;
+		rowBottom = pathY - 6;
+		visibleRows = Math.max(1, (rowBottom - rowStartY) / ROW_HEIGHT);
+		scrollbarLeft = panelLeft + panelWidth + SCROLLBAR_GAP;
 		reloadBundles();
-		clampPage();
+		clampScroll();
 		rowButtons.clear();
 
 		int exportWidth = Math.min(220, panelWidth);
 		exportButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.bundle.export"), button -> ClientRuntime.startExport(minecraft))
 			.bounds((width - exportWidth) / 2, 32, exportWidth, 20).build());
 
-		for (int row = 0; row < PAGE_SIZE; row++) {
-			int index = page * PAGE_SIZE + row;
-			if (index >= bundles.size()) {
-				break;
-			}
-			final Path bundlePath = bundles.get(index).path();
-			int y = rowStartY + row * 26;
-			Button importButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.import"), button -> openConfirmImport(bundlePath))
-				.bounds(panelLeft + panelWidth - 84, y, 84, 20).build());
-			rowButtons.add(importButton);
-		}
-
-		previousButton = addRenderableWidget(Button.builder(Component.literal("<"), button -> {
-			if (page > 0) {
-				page--;
-				rebuildWidgets();
-			}
-		}).bounds(panelLeft, 148, 24, 18).build());
-		nextButton = addRenderableWidget(Button.builder(Component.literal(">"), button -> {
-			if (page + 1 < pageCount()) {
-				page++;
-				rebuildWidgets();
-			}
-		}).bounds(panelLeft + panelWidth - 24, 148, 24, 18).build());
-		previousButton.active = page > 0;
-		nextButton.active = page + 1 < pageCount();
+		rebuildRowButtons();
 
 		int inputWidth = panelWidth - 92;
-		pathInput = new EditBox(font, panelLeft, 174, inputWidth, 20, Component.translatable("autoupgrade.bundle.path_hint"));
+		pathInput = new EditBox(font, panelLeft, pathY, inputWidth, 20, Component.translatable("autoupgrade.bundle.path_hint"));
 		pathInput.setMaxLength(512);
 		pathInput.setHint(Component.translatable("autoupgrade.bundle.path_hint"));
 		addRenderableWidget(pathInput);
 		pathImportButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.bundle.import_path"), button -> importFromPath())
-			.bounds(panelLeft + panelWidth - 88, 174, 88, 20).build());
+			.bounds(panelLeft + panelWidth - 88, pathY, 88, 20).build());
 
 		addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.done"), button -> close())
 			.bounds((width - 120) / 2, footerY, 120, 20).build());
 		seenRevision = ClientRuntime.revision();
+		updateButtons();
+	}
+
+	private void rebuildRowButtons() {
+		for (Button button : rowButtons) {
+			removeWidget(button);
+		}
+		rowButtons.clear();
+		for (int row = 0; row < visibleRows; row++) {
+			int index = scrollRow + row;
+			if (index >= bundles.size()) {
+				break;
+			}
+			final Path bundlePath = bundles.get(index).path();
+			int y = rowStartY + row * ROW_HEIGHT;
+			Button importButton = addRenderableWidget(Button.builder(Component.translatable("autoupgrade.button.import"), button -> openConfirmImport(bundlePath))
+				.bounds(panelLeft + panelWidth - 84, y, 84, 20).build());
+			rowButtons.add(importButton);
+		}
 		updateButtons();
 	}
 
@@ -138,12 +143,90 @@ public final class BundleScreen extends Screen {
 		}
 	}
 
-	private int pageCount() {
-		return Math.max(1, (bundles.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+	private int maxScroll() {
+		return Math.max(0, bundles.size() - visibleRows);
 	}
 
-	private void clampPage() {
-		page = Math.max(0, Math.min(page, pageCount() - 1));
+	private boolean isScrollable() {
+		return bundles.size() > visibleRows;
+	}
+
+	private void clampScroll() {
+		scrollRow = Math.max(0, Math.min(scrollRow, maxScroll()));
+	}
+
+	private int trackHeight() {
+		return visibleRows * ROW_HEIGHT;
+	}
+
+	private void scrollBy(int delta) {
+		int next = Math.max(0, Math.min(scrollRow + delta, maxScroll()));
+		if (next != scrollRow) {
+			scrollRow = next;
+			rebuildRowButtons();
+		}
+	}
+
+	private boolean overScrollbar(double mouseX, double mouseY) {
+		if (!isScrollable()) {
+			return false;
+		}
+		int trackTop = rowStartY;
+		int trackBottom = trackTop + trackHeight();
+		return mouseX >= scrollbarLeft - 3 && mouseX <= scrollbarLeft + SCROLLBAR_WIDTH + 3
+			&& mouseY >= trackTop && mouseY <= trackBottom;
+	}
+
+	private void scrollToMouse(double mouseY) {
+		int track = Math.max(1, trackHeight());
+		double ratio = (mouseY - rowStartY) / track;
+		ratio = Math.max(0.0, Math.min(1.0, ratio));
+		int next = (int) Math.round(ratio * maxScroll());
+		if (next != scrollRow) {
+			scrollRow = next;
+			rebuildRowButtons();
+		}
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (isScrollable()) {
+			int step = Math.max(1, (int) Math.round(scrollY * 3));
+			int before = scrollRow;
+			scrollBy(-step);
+			if (scrollRow != before) {
+				return true;
+			}
+		}
+		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	@Override
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (event.isLeftMouse() && overScrollbar(event.x(), event.y())) {
+			draggingScrollbar = true;
+			scrollToMouse(event.y());
+			return true;
+		}
+		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+		if (draggingScrollbar) {
+			scrollToMouse(event.y());
+			return true;
+		}
+		return super.mouseDragged(event, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		if (draggingScrollbar) {
+			draggingScrollbar = false;
+			return true;
+		}
+		return super.mouseReleased(event);
 	}
 
 	@Override
@@ -153,12 +236,12 @@ public final class BundleScreen extends Screen {
 		long revision = ClientRuntime.revision();
 		if (revision != seenRevision) {
 			int previousCount = bundles.size();
-			int previousPage = page;
+			int previousScroll = scrollRow;
 			String previousText = pathInput == null ? "" : pathInput.getValue();
 			reloadBundles();
-			clampPage();
+			clampScroll();
 			seenRevision = revision;
-			if (bundles.size() != previousCount || page != previousPage) {
+			if (bundles.size() != previousCount || scrollRow != previousScroll) {
 				rebuildWidgets();
 				if (pathInput != null) {
 					pathInput.setValue(previousText);
@@ -191,18 +274,23 @@ public final class BundleScreen extends Screen {
 			UiText.drawFitted(graphics, font, Component.translatable("autoupgrade.bundle.empty"), panelLeft, rowStartY + 2, panelWidth, UiText.COLOR_DIM);
 		} else {
 			int textWidth = panelWidth - 90;
-			for (int row = 0; row < PAGE_SIZE; row++) {
-				int index = page * PAGE_SIZE + row;
-				if (index >= bundles.size()) {
-					break;
-				}
+			int end = Math.min(bundles.size(), scrollRow + visibleRows);
+			for (int index = scrollRow; index < end; index++) {
+				int row = index - scrollRow;
 				BundleRow bundle = bundles.get(index);
-				int y = rowStartY + row * 26;
+				int y = rowStartY + row * ROW_HEIGHT;
 				UiText.drawFitted(graphics, font, Component.literal(bundle.name()), panelLeft, y, textWidth, UiText.COLOR_WHITE);
 				Component meta = Component.translatable("autoupgrade.bundle.row_meta", UiText.formatSize(bundle.size()), DATE_FORMAT.format(Instant.ofEpochMilli(bundle.modifiedMillis())));
 				UiText.drawFitted(graphics, font, meta, panelLeft, y + 11, textWidth, UiText.COLOR_DIM);
 			}
-			graphics.centeredText(font, Component.translatable("autoupgrade.bundle.page", page + 1, pageCount()), width / 2, 153, UiText.COLOR_GRAY);
+			if (isScrollable()) {
+				int trackTop = rowStartY;
+				int track = trackHeight();
+				int barHeight = Math.max(16, track * visibleRows / bundles.size());
+				int barY = trackTop + (int) Math.round((track - barHeight) * (double) scrollRow / maxScroll());
+				graphics.fill(scrollbarLeft, trackTop, scrollbarLeft + SCROLLBAR_WIDTH, trackTop + track, 0x40FFFFFF);
+				graphics.fill(scrollbarLeft, barY, scrollbarLeft + SCROLLBAR_WIDTH, barY + barHeight, 0xFFB8B8B8);
+			}
 		}
 		super.extractRenderState(graphics);
 	}
@@ -264,4 +352,3 @@ public final class BundleScreen extends Screen {
 		close();
 	}
 }
-

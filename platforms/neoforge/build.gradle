@@ -17,6 +17,7 @@ sourceSets {
 		java {
 			srcDirs = ['src/main/java', '../../src/main/java', '../../src/client/java']
 			exclude 'dev/sinecraft/autoupgrade/client/AutoUpgradeClient.java'
+			exclude 'dev/sinecraft/autoupgrade/client/AutoUpgradeModMenu.java'
 			exclude 'dev/sinecraft/autoupgrade/client/mixin/**'
 		}
 		resources {
