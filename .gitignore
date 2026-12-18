@@ -22,13 +22,10 @@ bin/
 /crash-reports/
 *.log
 
-# Platform and version build outputs and caches
+# Platform build outputs and caches
 /platforms/*/build/
 /platforms/*/.gradle/
 /platforms/*/run/
-/versions/*/build/
-/versions/*/.gradle/
-/versions/*/run/
 
 # Local instance artifacts (anchored: package directories are also named autoupgrade)
 /autoupgrade/
@@ -42,8 +39,6 @@ bin/
 Thumbs.db
 *.zip
 *.jar
-!gradle/wrapper/gradle-wrapper.jar
-!**/gradle/wrapper/gradle-wrapper.jar
 
 # Secrets / local environment
 .env

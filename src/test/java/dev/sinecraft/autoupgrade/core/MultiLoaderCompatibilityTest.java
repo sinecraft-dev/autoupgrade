@@ -182,7 +182,7 @@ class MultiLoaderCompatibilityTest {
 
 	@Test
 	void platformModMetadataDeclaresCompatibleDependencies() throws Exception {
-		ModsToml.Parsed neo = ModsToml.parse(Files.readString(Path.of("platforms/neoforge/src/main/resources/META-INF/neoforge.mods.toml")));
+		ModsToml.Parsed neo = ModsToml.parse(Files.readString(Path.of("platforms/neoforge/26.4/src/main/resources/META-INF/neoforge.mods.toml")));
 		assertEquals("autoupgrade", neo.primaryMod().orElseThrow().modId());
 		assertEquals("1.0.0", neo.primaryMod().orElseThrow().version());
 		assertTrue(neo.requiredDependencies("autoupgrade").stream().anyMatch(dep ->
@@ -190,7 +190,7 @@ class MultiLoaderCompatibilityTest {
 		assertTrue(neo.requiredDependencies("autoupgrade").stream().anyMatch(dep ->
 			"minecraft".equals(dep.modId()) && MavenVersionRange.matches(dep.versionRange(), "26.4")));
 
-		ModsToml.Parsed forge = ModsToml.parse(Files.readString(Path.of("platforms/forge/src/main/resources/META-INF/mods.toml")));
+		ModsToml.Parsed forge = ModsToml.parse(Files.readString(Path.of("platforms/forge/26.4/src/main/resources/META-INF/mods.toml")));
 		assertEquals("autoupgrade", forge.primaryMod().orElseThrow().modId());
 		assertEquals("1.0.0", forge.primaryMod().orElseThrow().version());
 		assertTrue(forge.requiredDependencies("autoupgrade").stream().anyMatch(dep ->

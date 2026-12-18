@@ -110,11 +110,10 @@ AutoUpgrade 是一个客户端模组：把整个实例打包成 `.zip`，在升�
 需要 JDK 25 和首次依赖解析的网络。根项目：
 
 ```powershell
-.\gradlew.bat test --console=plain
-.\gradlew.bat build --console=plain
+gradle build --console=plain
 ```
 
-其他平台/版本模块在各自目录下运行 `.\gradlew.bat build`（`platforms/neoforge`、`platforms/forge`、`versions/<mc>-<loader>`）。
+单个平台在 `platforms\<loader>\<mc>` 目录下运行 `gradle build`，所有受支持平台见该目录列表。
 
 ## License
 

@@ -1,0 +1,105 @@
+plugins {
+	id 'java-library'
+}
+
+group = 'dev.sinecraft.autoupgrade'
+version = '1.0.0'
+
+base {
+	archivesName = 'autoupgrade-forge'
+}
+
+java {
+	toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+
+repositories {
+	maven { url = 'https://maven.minecraftforge.net/' }
+	maven { url = 'https://libraries.minecraft.net/' }
+	maven { url = 'https://maven.neoforged.net/releases' }
+	mavenCentral()
+}
+
+sourceSets {
+	main {
+		java {
+			srcDirs = ['src/main/java', '../../../src/main/java', '../../../src/client/java']
+			exclude 'dev/sinecraft/autoupgrade/client/AutoUpgradeClient.java'
+			exclude 'dev/sinecraft/autoupgrade/client/AutoUpgradeModMenu.java'
+			exclude 'dev/sinecraft/autoupgrade/client/mixin/**'
+		}
+		resources {
+			srcDirs = ['src/main/resources', '../../../src/main/resources']
+			exclude 'fabric.mod.json'
+			exclude '**/*.mixins.json'
+		}
+	}
+}
+
+def minecraftClientJar = layout.buildDirectory.file('minecraft/client-26.4.jar')
+
+tasks.register('prepareMinecraftClient') {
+	outputs.file(minecraftClientJar)
+	doLast {
+		def target = minecraftClientJar.get().asFile
+		if (target.exists() && target.length() > 0) {
+			return
+		}
+		target.parentFile.mkdirs()
+		def candidates = []
+		if (project.hasProperty('autoupgradeMinecraftJar')) {
+			candidates.add(file(project.property('autoupgradeMinecraftJar')))
+		}
+		def gradleUserHome = System.getenv('GRADLE_USER_HOME') ?: new File(System.getProperty('user.home'), '.gradle').absolutePath
+		candidates.add(new File(gradleUserHome, 'caches/neoformruntime/artifacts/minecraft_26.4_client.jar'))
+		candidates.add(rootProject.projectDir.toPath().resolve('../../neoforge/26.4/build/moddev/artifacts/minecraft-patched-26.4.0.31-beta.jar').normalize().toFile())
+		def source = candidates.find { it.exists() && it.length() > 0 }
+		if (source != null) {
+			target.bytes = source.bytes
+			return
+		}
+		def manifest = new groovy.json.JsonSlurper().parse(new URL('https://launchermeta.mojang.com/mc/game/version_manifest_v2.json'))
+		def version = manifest.versions.find { it.id == '26.4' }
+		if (version == null) {
+			throw new GradleException('Minecraft 26.4 is missing from the Mojang version manifest')
+		}
+		def metadata = new groovy.json.JsonSlurper().parse(new URL(version.url))
+		def client = metadata.downloads.client
+		def connection = new URL(client.url).openConnection()
+		connection.connectTimeout = 30000
+		connection.readTimeout = 120000
+		target.withOutputStream { out -> connection.inputStream.withCloseable { input -> out << input } }
+	}
+}
+
+dependencies {
+	compileOnly files(minecraftClientJar)
+	compileOnly('net.minecraftforge:forge:26.4-67.0.2:universal') { transitive = false }
+	compileOnly('net.minecraftforge:fmlloader:26.4-67.0.2') { transitive = false }
+	compileOnly('net.minecraftforge:fmlcore:26.4-67.0.2') { transitive = false }
+	compileOnly('net.minecraftforge:javafmllanguage:26.4-67.0.2') { transitive = false }
+	compileOnly('net.minecraftforge:eventbus:7.0.6') { transitive = false }
+	compileOnly('net.minecraftforge:forgespi:8.0.0') { transitive = false }
+	compileOnly('net.minecraftforge:mergetool-api:1.0') { transitive = false }
+	compileOnly('com.google.code.gson:gson:2.15.0') { transitive = false }
+	compileOnly('org.apache.maven:maven-artifact:3.8.8') { transitive = false }
+	compileOnly('it.unimi.dsi:fastutil:8.5.18') { transitive = false }
+	compileOnly('com.mojang:brigadier:1.3.10') { transitive = false }
+}
+
+tasks.named('compileJava') {
+	dependsOn tasks.named('prepareMinecraftClient')
+	options.release = 25
+	options.encoding = 'UTF-8'
+}
+
+jar {
+	from('../../../LICENSE') {
+		rename { "${it}_autoupgrade" }
+	}
+}
+
+
+
+
+

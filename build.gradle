@@ -1,80 +1,23 @@
 plugins {
-	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'base'
 }
 
-version = project.mod_version
-group = project.maven_group
+def platforms = [
+	['fabric', '26.4'], ['neoforge', '26.4'], ['forge', '26.4'],
+	['fabric', '1.20.1'], ['neoforge', '1.20.1'], ['forge', '1.20.1'],
+	['fabric', '1.20.4'], ['fabric', '1.20.6'], ['fabric', '1.21.1']
+]
 
-base {
-	archivesName = project.archives_base_name
-}
-
-sourceSets {
-	main {
-		java {
-			srcDir 'src/fabric/java'
-		}
+def platformBuilds = platforms.collect { pair ->
+	def loader = pair[0]
+	def mc = pair[1]
+	tasks.register("build-${loader}-${mc}", GradleBuild) {
+		group = 'build'
+		dir = file("platforms/${loader}/${mc}")
+		tasks = ['build']
 	}
 }
 
-loom {
-	splitEnvironmentSourceSets()
-
-	mods {
-		"autoupgrade" {
-			sourceSet sourceSets.main
-			sourceSet sourceSets.client
-		}
-	}
-}
-
-repositories {
-	maven { url = 'https://maven.terraformersmc.com/releases/' }
-}
-
-dependencies {
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-	compileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
-
-	testImplementation "com.google.code.gson:gson:${project.gson_version}"
-	testImplementation "org.junit.jupiter:junit-jupiter:${project.junit_version}"
-	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
-}
-
-processResources {
-	def modVersion = project.version
-	inputs.property "version", modVersion
-
-	filesMatching("fabric.mod.json") {
-		expand "version": modVersion
-	}
-}
-
-tasks.withType(JavaCompile).configureEach {
-	it.options.release = 25
-	it.options.encoding = 'UTF-8'
-}
-
-java {
-	withSourcesJar()
-	sourceCompatibility = JavaVersion.VERSION_25
-	targetCompatibility = JavaVersion.VERSION_25
-}
-
-jar {
-	def projectName = project.name
-	inputs.property "projectName", projectName
-
-	from("LICENSE") {
-		rename { "${it}_$projectName" }
-	}
-}
-
-test {
-	useJUnitPlatform()
-	testLogging {
-		events "passed", "skipped", "failed"
-		exceptionFormat = "full"
-	}
+tasks.named('build') {
+	dependsOn platformBuilds
 }
